@@ -1,0 +1,25 @@
+=== Site Scanner ===
+Contributors: dogdoy
+Tags: security, malware, scanner, integrity
+Requires at least: 6.0
+Tested up to: 6.9
+Requires PHP: 7.4
+Stable tag: 1.0.0
+License: GPLv2 or later
+
+สแกนไฟล์ WordPress หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข
+
+== Description ==
+
+* เทียบไฟล์ WordPress core กับ checksum จาก wordpress.org
+* เทียบไฟล์ปลั๊กอินที่มาจาก wordpress.org กับ checksum ต้นฉบับ
+* ตรวจ pattern โค้ดอันตราย (eval/base64, backdoor, web shell, โค้ดที่ถูกซ่อน)
+* หาไฟล์ PHP ใน uploads, ไฟล์ .ico ที่ซ่อนโค้ด, .htaccess / .user.ini ที่น่าสงสัย
+* กักไฟล์ (quarantine) คืนไฟล์ หรือลบถาวร และตั้งไฟล์ที่ไม่ต้องการให้แจ้งได้
+
+เมนูอยู่ที่ Tools → Site Scanner
+
+== Changelog ==
+
+= 1.0.0 =
+* เวอร์ชันแรก

@@ -1,0 +1,224 @@
+(function () {
+	'use strict';
+
+	var cfg = window.SiteScanner || {};
+	var $ = function (id) { return document.getElementById(id); };
+	var stopped = false;
+
+	function post(action, data) {
+		var body = new FormData();
+		body.append('action', 'site_scanner_' + action);
+		body.append('nonce', cfg.nonce);
+		Object.keys(data || {}).forEach(function (k) { body.append(k, data[k]); });
+		return fetch(cfg.ajax, { method: 'POST', body: body, credentials: 'same-origin' })
+			.then(function (r) {
+				return r.json().catch(function () {
+					throw new Error('เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ (HTTP ' + r.status + ')');
+				});
+			})
+			.then(function (json) {
+				if (!json || !json.success) {
+					throw new Error((json && json.data && json.data.message) || 'เกิดข้อผิดพลาด');
+				}
+				return json.data;
+			});
+	}
+
+	/* ---------------- Scan ---------------- */
+
+	var startBtn = $('ss-start');
+	var cancelBtn = $('ss-cancel');
+	var progress = $('ss-progress');
+	var statusEl = $('ss-status');
+	var fill = $('ss-bar-fill');
+
+	function fmt(n) { return Number(n).toLocaleString(); }
+
+	function show(s) {
+		var pct = 0;
+		var text = '';
+		if (s.phase === 'checksums') {
+			pct = s.plugins_all ? 10 * s.plugins_done / s.plugins_all : 0;
+			text = 'ดึง checksum ต้นฉบับจาก wordpress.org… (ปลั๊กอิน ' + s.plugins_done + '/' + s.plugins_all + ')';
+		} else if (s.phase === 'list') {
+			pct = 12;
+			text = 'กำลังรวบรวมรายการไฟล์…';
+		} else if (s.phase === 'scan') {
+			pct = 12 + (s.total ? 88 * s.offset / s.total : 0);
+			text = 'ตรวจแล้ว ' + fmt(s.offset) + ' / ' + fmt(s.total) + ' ไฟล์ · พบที่น่าสงสัย ' + fmt(s.found);
+		} else if (s.phase === 'done') {
+			pct = 100;
+			text = 'เสร็จแล้ว ตรวจ ' + fmt(s.total) + ' ไฟล์ พบ ' + fmt(s.found) + ' รายการ กำลังโหลดผล…';
+		}
+		fill.style.width = Math.min(100, pct).toFixed(1) + '%';
+		statusEl.textContent = text;
+	}
+
+	function running(on) {
+		startBtn.disabled = on;
+		cancelBtn.hidden = !on;
+		progress.hidden = false;
+		progress.classList.remove('is-error');
+	}
+
+	function loop() {
+		if (stopped) { return; }
+		post('step').then(function (s) {
+			show(s);
+			if (s.phase === 'done') {
+				setTimeout(function () { window.location.reload(); }, 600);
+			} else {
+				loop();
+			}
+		}).catch(fail);
+	}
+
+	function fail(err) {
+		progress.classList.add('is-error');
+		statusEl.textContent = 'สแกนสะดุด: ' + err.message + ' — กด "สแกนต่อ" เพื่อทำต่อจากจุดเดิม';
+		startBtn.disabled = false;
+		startBtn.textContent = 'สแกนต่อ';
+		startBtn.dataset.resume = '1';
+	}
+
+	function begin(resume) {
+		stopped = false;
+		running(true);
+		statusEl.textContent = resume ? 'กำลังสแกนต่อ…' : 'กำลังเริ่ม…';
+		fill.style.width = '0%';
+		post('start', resume ? { resume: 1 } : {}).then(function (s) { show(s); loop(); }).catch(fail);
+	}
+
+	if (startBtn) {
+		startBtn.addEventListener('click', function () {
+			var resume = startBtn.dataset.resume === '1';
+			startBtn.dataset.resume = '';
+			startBtn.textContent = 'เริ่มสแกน';
+			begin(resume);
+		});
+		cancelBtn.addEventListener('click', function () {
+			stopped = true;
+			post('cancel').finally(function () {
+				startBtn.disabled = false;
+				cancelBtn.hidden = true;
+				statusEl.textContent = 'หยุดการสแกนแล้ว';
+			});
+		});
+		if (cfg.running) {
+			begin(true); // A scan was left running (page reloaded): carry on.
+		}
+	}
+
+	/* ---------------- Filters ---------------- */
+
+	document.querySelectorAll('.ss-pill').forEach(function (pill) {
+		pill.addEventListener('click', function () {
+			document.querySelectorAll('.ss-pill').forEach(function (p) { p.classList.remove('is-active'); });
+			pill.classList.add('is-active');
+			var f = pill.dataset.filter;
+			document.querySelectorAll('#ss-results tbody tr').forEach(function (tr) {
+				tr.hidden = f !== 'all' && tr.dataset.sev !== f;
+			});
+		});
+	});
+
+	/* ---------------- Row actions ---------------- */
+
+	var confirms = {
+		quarantine: 'กักไฟล์นี้? ไฟล์จะถูกย้ายออกและรันไม่ได้\nถ้าเป็นไฟล์ที่เว็บใช้งานอยู่ เว็บอาจแสดงผลผิด (กดคืนไฟล์ได้ภายหลัง)',
+		'delete': 'ลบไฟล์ที่กักไว้นี้ถาวร? ลบแล้วกู้คืนไม่ได้',
+		ignore: null,
+		restore: 'คืนไฟล์กลับไปที่ตำแหน่งเดิม? ไฟล์จะรันได้อีกครั้ง'
+	};
+
+	document.addEventListener('click', function (e) {
+		var btn = e.target.closest('[data-act]');
+		if (!btn) { return; }
+		var tr = btn.closest('tr');
+		var id = tr && tr.dataset.id;
+		var act = btn.dataset.act;
+		if (!id) { return; }
+
+		if (act === 'view') {
+			openView(id, tr);
+			return;
+		}
+		var msg = confirms[act];
+		if (act === 'quarantine' && tr.dataset.critical === '1') {
+			msg = 'ไฟล์นี้เป็นไฟล์ที่เว็บใช้งานอยู่ (มีโค้ดปกติปนกับโค้ดแปลกปลอม) ถ้ากัก เว็บน่าจะใช้งานไม่ได้\n\n' +
+				'แนะนำ: แก้ไขลบเฉพาะโค้ดแปลกปลอมออก หรือติดตั้ง WordPress / ปลั๊กอิน / ธีมนั้นใหม่เพื่อให้ได้ไฟล์ต้นฉบับ\n\nยังต้องการกักไฟล์นี้อยู่ไหม?';
+		}
+		if (msg && !window.confirm(msg)) { return; }
+		doAction(act, id, tr, btn);
+	});
+
+	function doAction(act, id, tr, btn) {
+		var buttons = tr ? tr.querySelectorAll('button') : [];
+		buttons.forEach(function (b) { b.disabled = true; });
+		if (btn) { btn.classList.add('is-busy'); }
+		return post(act, { id: id }).then(function () {
+			closeView();
+			if (tr) {
+				tr.classList.add('ss-done');
+				setTimeout(function () {
+					if (act === 'quarantine' || act === 'restore') {
+						window.location.reload();
+					} else {
+						tr.remove();
+					}
+				}, 300);
+			}
+		}).catch(function (err) {
+			buttons.forEach(function (b) { b.disabled = false; });
+			if (btn) { btn.classList.remove('is-busy'); }
+			window.alert(err.message);
+		});
+	}
+
+	var clearIgnored = $('ss-clear-ignored');
+	if (clearIgnored) {
+		clearIgnored.addEventListener('click', function (e) {
+			e.preventDefault();
+			post('clear_ignored').then(function () { clearIgnored.parentNode.textContent = 'ล้างแล้ว — สแกนครั้งต่อไปจะตรวจไฟล์เหล่านั้นอีกครั้ง'; });
+		});
+	}
+
+	/* ---------------- Code viewer ---------------- */
+
+	var modal = $('ss-modal');
+	var code = $('ss-code');
+	var title = $('ss-modal-title');
+	var foot = $('ss-modal-foot');
+
+	function closeView() { if (modal) { modal.hidden = true; } }
+
+	function openView(id, tr) {
+		modal.hidden = false;
+		title.textContent = tr.querySelector('.ss-path').textContent;
+		code.textContent = 'กำลังโหลด…';
+		foot.innerHTML = '';
+		post('view', { id: id }).then(function (d) {
+			code.textContent = '';
+			var frag = document.createDocumentFragment();
+			d.lines.forEach(function (l) {
+				var row = document.createElement('span');
+				row.className = 'ss-code-line' + (d.marks.indexOf(l[0]) > -1 ? ' is-mark' : '');
+				var n = document.createElement('i');
+				n.textContent = l[0];
+				row.appendChild(n);
+				row.appendChild(document.createTextNode(l[1] + '\n'));
+				frag.appendChild(row);
+			});
+			code.appendChild(frag);
+			var marked = code.querySelector('.is-mark');
+			if (marked) { marked.scrollIntoView({ block: 'center' }); }
+			foot.textContent = 'แสดงบรรทัด ' + d.lines[0][0] + '–' + d.lines[d.lines.length - 1][0] + ' จาก ' + fmt(d.total) + ' บรรทัด (แสดงเท่านั้น ไม่รันโค้ด)';
+		}).catch(function (err) { code.textContent = err.message; });
+	}
+
+	if (modal) {
+		$('ss-modal-close').addEventListener('click', closeView);
+		modal.addEventListener('click', function (e) { if (e.target === modal) { closeView(); } });
+		document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeView(); } });
+	}
+})();

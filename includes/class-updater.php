@@ -1,0 +1,243 @@
+<?php
+/**
+ * Updates from GitHub Releases, through WordPress' normal update screen.
+ * Reads the latest release of dogdoy/site-scanner (public repo, no token) and offers its
+ * attached zip (site-scanner-x.y.z.zip) as the update package.
+ */
+
+namespace SiteScanner;
+
+defined( 'ABSPATH' ) || exit;
+
+class Updater {
+
+	const REPO      = 'dogdoy/site-scanner';
+	const SLUG      = 'site-scanner';
+	const CACHE_KEY = 'site_scanner_gh_release';
+	const CACHE_TTL = 6 * HOUR_IN_SECONDS;
+
+	public static function init() {
+		add_filter( 'update_plugins_github.com', array( __CLASS__, 'update_uri_filter' ), 10, 2 );
+		add_filter( 'pre_set_site_transient_update_plugins', array( __CLASS__, 'inject_update' ) );
+		add_filter( 'plugins_api', array( __CLASS__, 'plugin_info' ), 20, 3 );
+		add_filter( 'upgrader_source_selection', array( __CLASS__, 'fix_folder' ), 10, 4 );
+		add_action( 'upgrader_process_complete', array( __CLASS__, 'clear_cache' ), 10, 2 );
+		add_filter( 'plugin_row_meta', array( __CLASS__, 'row_meta' ), 10, 2 );
+		add_action( 'admin_init', array( __CLASS__, 'manual_check' ) );
+		add_action( 'admin_init', array( __CLASS__, 'after_version_change' ) );
+	}
+
+	/** After install / manual zip upload: force a fresh core check so the auto-update link appears now. */
+	public static function after_version_change() {
+		$opt = self::SLUG . '_updater_seen';
+		if ( get_site_option( $opt ) === SITE_SCANNER_VERSION ) {
+			return;
+		}
+		update_site_option( $opt, SITE_SCANNER_VERSION );
+		delete_site_transient( self::CACHE_KEY );
+		delete_site_transient( 'update_plugins' );
+	}
+
+	private static function basename() {
+		return plugin_basename( SITE_SCANNER_FILE );
+	}
+
+	/** @return array|null ['version','package','url','notes','published'] */
+	public static function latest( $force = false ) {
+		if ( ! $force ) {
+			$cached = get_site_transient( self::CACHE_KEY );
+			if ( is_array( $cached ) ) {
+				return $cached ? $cached : null;
+			}
+		}
+		$data = self::from_api();
+		if ( ! $data ) {
+			$data = self::from_redirect();
+		}
+		set_site_transient( self::CACHE_KEY, $data ? $data : array(), $data ? self::CACHE_TTL : 15 * MINUTE_IN_SECONDS );
+		return $data;
+	}
+
+	private static function request_args() {
+		return array(
+			'timeout' => 10,
+			'headers' => array(
+				'Accept'     => 'application/vnd.github+json',
+				'User-Agent' => 'WordPress/' . get_bloginfo( 'version' ) . '; ' . self::SLUG,
+			),
+		);
+	}
+
+	private static function from_api() {
+		$res = wp_remote_get( 'https://api.github.com/repos/' . self::REPO . '/releases/latest', self::request_args() );
+		if ( is_wp_error( $res ) || 200 !== wp_remote_retrieve_response_code( $res ) ) {
+			return null;
+		}
+		$json    = json_decode( wp_remote_retrieve_body( $res ), true );
+		$version = isset( $json['tag_name'] ) ? ltrim( (string) $json['tag_name'], 'vV' ) : '';
+		$package = '';
+		foreach ( (array) ( $json['assets'] ?? array() ) as $asset ) {
+			if ( preg_match( '/^' . preg_quote( self::SLUG, '/' ) . '-[\d.]+.*\.zip$/', (string) ( $asset['name'] ?? '' ) ) ) {
+				$package = (string) $asset['browser_download_url'];
+				break;
+			}
+		}
+		if ( ! $version || ! $package || ! empty( $json['draft'] ) || ! empty( $json['prerelease'] ) ) {
+			return null;
+		}
+		return array(
+			'version'   => $version,
+			'package'   => $package,
+			'url'       => (string) ( $json['html_url'] ?? '' ),
+			'notes'     => (string) ( $json['body'] ?? '' ),
+			'published' => (string) ( $json['published_at'] ?? '' ),
+		);
+	}
+
+	/** API rate-limit fallback: releases/latest redirects to releases/tag/vX.Y.Z. */
+	private static function from_redirect() {
+		$args                = self::request_args();
+		$args['redirection'] = 0;
+		$res = wp_remote_head( 'https://github.com/' . self::REPO . '/releases/latest', $args );
+		if ( is_wp_error( $res ) ) {
+			return null;
+		}
+		$location = (string) wp_remote_retrieve_header( $res, 'location' );
+		if ( ! preg_match( '#/releases/tag/v?([0-9][0-9A-Za-z.\-]*)$#', $location, $m ) ) {
+			return null;
+		}
+		$version = $m[1];
+		return array(
+			'version'   => $version,
+			'package'   => 'https://github.com/' . self::REPO . '/releases/download/v' . $version . '/' . self::SLUG . '-' . $version . '.zip',
+			'url'       => 'https://github.com/' . self::REPO . '/releases/tag/v' . $version,
+			'notes'     => '',
+			'published' => '',
+		);
+	}
+
+	/** When GitHub can't be reached, report the installed version (keeps the auto-update link). */
+	private static function release_or_current() {
+		$release = self::latest();
+		return $release ? $release : array( 'version' => SITE_SCANNER_VERSION, 'package' => '' );
+	}
+
+	public static function update_uri_filter( $update, $plugin_data ) {
+		if ( empty( $plugin_data['UpdateURI'] ) || false === strpos( $plugin_data['UpdateURI'], self::REPO ) ) {
+			return $update;
+		}
+		$release = self::release_or_current();
+		return array(
+			'id'           => 'github.com/' . self::REPO,
+			'slug'         => self::SLUG,
+			'version'      => $release['version'],
+			'url'          => 'https://github.com/' . self::REPO,
+			'package'      => $release['package'],
+			'tested'       => get_bloginfo( 'version' ),
+			'requires_php' => '7.4',
+		);
+	}
+
+	public static function inject_update( $transient ) {
+		if ( ! is_object( $transient ) || empty( $transient->checked ) ) {
+			return $transient;
+		}
+		$release = self::release_or_current();
+		$item    = (object) array(
+			'id'           => 'github.com/' . self::REPO,
+			'slug'         => self::SLUG,
+			'plugin'       => self::basename(),
+			'new_version'  => $release['version'],
+			'url'          => 'https://github.com/' . self::REPO,
+			'package'      => $release['package'],
+			'tested'       => get_bloginfo( 'version' ),
+			'requires'     => '6.0',
+			'requires_php' => '7.4',
+			'icons'        => array(),
+		);
+		if ( version_compare( $release['version'], SITE_SCANNER_VERSION, '>' ) ) {
+			$transient->response[ self::basename() ] = $item;
+			unset( $transient->no_update[ self::basename() ] );
+		} else {
+			$transient->no_update[ self::basename() ] = $item;
+			unset( $transient->response[ self::basename() ] );
+		}
+		return $transient;
+	}
+
+	/** "View details" popup. */
+	public static function plugin_info( $result, $action, $args ) {
+		if ( 'plugin_information' !== $action || empty( $args->slug ) || self::SLUG !== $args->slug ) {
+			return $result;
+		}
+		$release = self::latest();
+		if ( ! $release ) {
+			return $result;
+		}
+		$notes = esc_html( $release['notes'] );
+		$notes = preg_replace( '/\*\*(.+?)\*\*/', '<strong>$1</strong>', $notes );
+		$notes = preg_replace( '/`([^`]+)`/', '<code>$1</code>', $notes );
+		$notes = nl2br( $notes );
+		return (object) array(
+			'name'          => 'Site Scanner',
+			'slug'          => self::SLUG,
+			'version'       => $release['version'],
+			'author'        => 'นพ',
+			'homepage'      => 'https://github.com/' . self::REPO,
+			'download_link' => $release['package'],
+			'requires'      => '6.0',
+			'requires_php'  => '7.4',
+			'tested'        => get_bloginfo( 'version' ),
+			'last_updated'  => $release['published'],
+			'sections'      => array(
+				'description' => '<p>สแกนไฟล์ WordPress หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข เทียบกับต้นฉบับจาก wordpress.org และกักไฟล์ที่น่าสงสัยได้</p>',
+				'changelog'   => '<h4>v' . esc_html( $release['version'] ) . '</h4><p>' . $notes . '</p><p><a href="' . esc_url( $release['url'] ) . '" target="_blank" rel="noopener">ดูบน GitHub</a></p>',
+			),
+		);
+	}
+
+	/** Keep the folder name so the update replaces this plugin instead of adding a copy. */
+	public static function fix_folder( $source, $remote_source, $upgrader, $hook_extra = array() ) {
+		if ( empty( $hook_extra['plugin'] ) || self::basename() !== $hook_extra['plugin'] ) {
+			return $source;
+		}
+		global $wp_filesystem;
+		$wanted = trailingslashit( $remote_source ) . dirname( self::basename() ) . '/';
+		if ( untrailingslashit( $source ) === untrailingslashit( $wanted ) ) {
+			return $source;
+		}
+		if ( $wp_filesystem && $wp_filesystem->move( $source, $wanted, true ) ) {
+			return $wanted;
+		}
+		return new \WP_Error( 'site_scanner_update_folder', 'ย้ายโฟลเดอร์อัปเดตไม่สำเร็จ' );
+	}
+
+	public static function clear_cache( $upgrader, $options ) {
+		if ( ( $options['type'] ?? '' ) === 'plugin' ) {
+			delete_site_transient( self::CACHE_KEY );
+		}
+	}
+
+	public static function row_meta( $links, $file ) {
+		if ( self::basename() !== $file || ! current_user_can( 'update_plugins' ) ) {
+			return $links;
+		}
+		$url     = wp_nonce_url( admin_url( 'plugins.php?site_scanner_check_update=1' ), 'site_scanner_check_update' );
+		$links[] = '<a href="' . esc_url( $url ) . '">ตรวจสอบอัปเดต</a>';
+		return $links;
+	}
+
+	/** "ตรวจสอบอัปเดต" link: skip the 6-hour cache and the 12-hour core check. */
+	public static function manual_check() {
+		if ( empty( $_GET['site_scanner_check_update'] ) || ! current_user_can( 'update_plugins' ) ) {
+			return;
+		}
+		check_admin_referer( 'site_scanner_check_update' );
+		delete_site_transient( self::CACHE_KEY );
+		self::latest( true );
+		delete_site_transient( 'update_plugins' );
+		wp_update_plugins();
+		wp_safe_redirect( admin_url( 'plugins.php?plugin_status=all' ) );
+		exit;
+	}
+}

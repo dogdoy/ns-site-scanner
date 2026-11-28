@@ -1,0 +1,56 @@
+# Builds an installable zip and publishes a GitHub Release whenever the
+# "Version:" header in site-scanner.php changes to a version without a release.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - site-scanner.php
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read plugin version
+        id: v
+        run: |
+          VERSION=$(grep -m1 -oP '^\s*\*\s*Version:\s*\K[0-9][0-9A-Za-z.\-]*' site-scanner.php)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Check for existing release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.v.outputs.version }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build zip
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          mkdir -p build/site-scanner
+          cp -r site-scanner.php uninstall.php readme.txt includes assets build/site-scanner/
+          cd build && zip -rq "../site-scanner-${{ steps.v.outputs.version }}.zip" site-scanner
+
+      - name: Publish release
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          gh release create "v$VERSION" "site-scanner-$VERSION.zip" \
+            --target "$GITHUB_SHA" \
+            --title "Site Scanner v$VERSION" \
+            --notes "**ติดตั้ง:** ดาวน์โหลด \`site-scanner-$VERSION.zip\` ด้านล่าง → WordPress: Plugins → Add New → Upload Plugin" \
+            --generate-notes

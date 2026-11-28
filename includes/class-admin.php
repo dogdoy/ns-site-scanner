@@ -1,0 +1,301 @@
+<?php
+/**
+ * Admin screen (Tools → Site Scanner) and AJAX endpoints.
+ */
+
+namespace SiteScanner;
+
+defined( 'ABSPATH' ) || exit;
+
+class Admin {
+
+	const SLUG = 'site-scanner';
+
+	public static function init() {
+		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
+		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( SITE_SCANNER_FILE ), array( __CLASS__, 'action_link' ) );
+
+		foreach ( array( 'start', 'step', 'cancel', 'ignore', 'clear_ignored', 'quarantine', 'restore', 'delete', 'view' ) as $action ) {
+			add_action( 'wp_ajax_site_scanner_' . $action, array( __CLASS__, 'ajax_' . $action ) );
+		}
+	}
+
+	public static function can() {
+		return current_user_can( 'manage_options' ) && ( ! is_multisite() || is_super_admin() );
+	}
+
+	public static function menu() {
+		if ( ! self::can() ) {
+			return;
+		}
+		add_management_page( 'Site Scanner', 'Site Scanner', 'manage_options', self::SLUG, array( __CLASS__, 'render' ) );
+	}
+
+	public static function action_link( $links ) {
+		if ( self::can() ) {
+			array_unshift( $links, '<a href="' . esc_url( admin_url( 'tools.php?page=' . self::SLUG ) ) . '">สแกน</a>' );
+		}
+		return $links;
+	}
+
+	public static function assets( $hook ) {
+		if ( 'tools_page_' . self::SLUG !== $hook ) {
+			return;
+		}
+		wp_enqueue_style( 'site-scanner', SITE_SCANNER_URL . 'assets/admin.css', array(), SITE_SCANNER_VERSION );
+		wp_enqueue_script( 'site-scanner', SITE_SCANNER_URL . 'assets/admin.js', array(), SITE_SCANNER_VERSION, true );
+		wp_localize_script(
+			'site-scanner',
+			'SiteScanner',
+			array(
+				'ajax'    => admin_url( 'admin-ajax.php' ),
+				'nonce'   => wp_create_nonce( 'site_scanner' ),
+				'running' => (bool) Scanner::job(),
+			)
+		);
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* Page                                                                */
+	/* ------------------------------------------------------------------ */
+
+	public static function render() {
+		global $wpdb;
+		if ( ! self::can() ) {
+			wp_die( 'ไม่มีสิทธิ์' );
+		}
+		$last        = get_option( Scanner::LAST_OPTION );
+		$open        = $wpdb->get_results( 'SELECT * FROM ' . Scanner::table() . " WHERE status = 'open' ORDER BY severity DESC, path ASC LIMIT 2000", ARRAY_A ); // phpcs:ignore
+		$quarantined = $wpdb->get_results( 'SELECT * FROM ' . Scanner::table() . " WHERE status = 'quarantined' ORDER BY id DESC", ARRAY_A ); // phpcs:ignore
+		$ignored     = count( (array) get_option( Scanner::IGNORE_OPTION, array() ) );
+		$sev_label   = array( 3 => 'สูง', 2 => 'กลาง', 1 => 'ต่ำ' );
+		$counts      = array( 3 => 0, 2 => 0, 1 => 0 );
+		foreach ( $open as $r ) {
+			++$counts[ (int) $r['severity'] ];
+		}
+		?>
+		<div class="wrap ss-wrap">
+			<h1>Site Scanner <span class="ss-ver">v<?php echo esc_html( SITE_SCANNER_VERSION ); ?></span></h1>
+			<p class="ss-lead">สแกนไฟล์ในเว็บหาโค้ดแปลกปลอม: เทียบไฟล์ WordPress core และปลั๊กอินจาก wordpress.org กับต้นฉบับ, ตรวจ pattern ของโค้ดอันตราย, หาไฟล์ PHP ใน uploads และตั้งค่า .htaccess ที่น่าสงสัย</p>
+
+			<div class="ss-card ss-run">
+				<div class="ss-run-main">
+					<button type="button" class="button button-primary button-hero" id="ss-start">เริ่มสแกน</button>
+					<button type="button" class="button" id="ss-cancel" hidden>หยุด</button>
+				</div>
+				<div class="ss-progress" id="ss-progress" hidden>
+					<div class="ss-bar"><span id="ss-bar-fill"></span></div>
+					<p id="ss-status">กำลังเริ่ม…</p>
+				</div>
+				<?php if ( $last ) : ?>
+					<p class="ss-last" id="ss-last">
+						สแกนล่าสุด <?php echo esc_html( wp_date( 'j M Y H:i', $last['time'] ) ); ?>
+						· ตรวจ <?php echo esc_html( number_format_i18n( $last['files'] ) ); ?> ไฟล์
+						· ใช้เวลา <?php echo esc_html( self::duration( $last['duration'] ) ); ?>
+					</p>
+					<?php foreach ( (array) $last['notes'] as $note ) : ?>
+						<div class="notice notice-warning inline"><p><?php echo esc_html( $note ); ?></p></div>
+					<?php endforeach; ?>
+				<?php endif; ?>
+			</div>
+
+			<?php if ( $last ) : ?>
+				<div class="ss-summary">
+					<button type="button" class="ss-pill is-active" data-filter="all">ทั้งหมด <b><?php echo (int) count( $open ); ?></b></button>
+					<button type="button" class="ss-pill sev-3" data-filter="3">ความเสี่ยงสูง <b><?php echo (int) $counts[3]; ?></b></button>
+					<button type="button" class="ss-pill sev-2" data-filter="2">กลาง <b><?php echo (int) $counts[2]; ?></b></button>
+					<button type="button" class="ss-pill sev-1" data-filter="1">ต่ำ <b><?php echo (int) $counts[1]; ?></b></button>
+				</div>
+
+				<?php if ( ! $open ) : ?>
+					<div class="ss-card ss-clean">
+						<span class="dashicons dashicons-yes-alt"></span>
+						<div><strong>ไม่พบไฟล์ที่น่าสงสัย</strong><br>ไฟล์ core และปลั๊กอินที่มี checksum ตรงกับต้นฉบับ และไม่พบ pattern อันตรายในไฟล์อื่น</div>
+					</div>
+				<?php else : ?>
+					<table class="widefat ss-table" id="ss-results">
+						<thead><tr><th class="ss-col-sev">ระดับ</th><th>ไฟล์และสิ่งที่พบ</th><th class="ss-col-meta">แก้ไขล่าสุด</th><th class="ss-col-act"></th></tr></thead>
+						<tbody>
+						<?php foreach ( $open as $r ) : ?>
+							<?php self::row( $r, $sev_label ); ?>
+						<?php endforeach; ?>
+						</tbody>
+					</table>
+					<p class="description">ผลบางรายการอาจเป็นโค้ดปกติ (false positive) เช่น ปลั๊กอินแบบเสียเงินที่เข้ารหัสไฟล์ไว้ ให้กด "ดูโค้ด" ก่อนตัดสินใจ ถ้ามั่นใจว่าปลอดภัยให้กด "ไม่สนใจ" แล้วไฟล์นั้นจะไม่ถูกแจ้งอีกจนกว่าจะถูกแก้ไข</p>
+				<?php endif; ?>
+			<?php else : ?>
+				<div class="ss-card"><p>ยังไม่เคยสแกน กด <strong>เริ่มสแกน</strong> เพื่อเริ่มตรวจ</p></div>
+			<?php endif; ?>
+
+			<?php if ( $quarantined ) : ?>
+				<h2>ไฟล์ที่กักไว้</h2>
+				<p class="description">ไฟล์ถูกย้ายไปที่ <code><?php echo esc_html( Scanner::rel( Quarantine::dir() ) ); ?></code> และเปลี่ยนนามสกุลเป็น .quarantined จึงรันไม่ได้แล้ว ถ้าเว็บพังหลังกักไฟล์ ให้กด "คืนไฟล์"</p>
+				<table class="widefat ss-table" id="ss-quarantine">
+					<thead><tr><th>ไฟล์เดิม</th><th class="ss-col-meta">กักเมื่อ</th><th class="ss-col-act"></th></tr></thead>
+					<tbody>
+					<?php
+					$reg = (array) get_option( Quarantine::OPTION, array() );
+					foreach ( $quarantined as $r ) :
+						$when = isset( $reg[ $r['path'] ]['time'] ) ? wp_date( 'j M Y H:i', $reg[ $r['path'] ]['time'] ) : '';
+						?>
+						<tr data-id="<?php echo (int) $r['id']; ?>">
+							<td><code class="ss-path"><?php echo esc_html( $r['path'] ); ?></code></td>
+							<td class="ss-col-meta"><?php echo esc_html( $when ); ?></td>
+							<td class="ss-col-act">
+								<button type="button" class="button button-small" data-act="view">ดูโค้ด</button>
+								<button type="button" class="button button-small" data-act="restore">คืนไฟล์</button>
+								<button type="button" class="button button-small ss-danger" data-act="delete">ลบถาวร</button>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
+
+			<?php if ( $ignored ) : ?>
+				<p class="ss-ignored">มี <?php echo (int) $ignored; ?> ไฟล์ที่ตั้งไว้ว่าไม่สนใจ · <a href="#" id="ss-clear-ignored">ล้างรายการนี้</a> (สแกนครั้งต่อไปจะแจ้งไฟล์เหล่านี้อีก)</p>
+			<?php endif; ?>
+
+			<div class="ss-modal" id="ss-modal" hidden>
+				<div class="ss-modal-box" role="dialog" aria-modal="true" aria-labelledby="ss-modal-title">
+					<div class="ss-modal-head"><code id="ss-modal-title"></code><button type="button" class="button-link" id="ss-modal-close" aria-label="ปิด"><span class="dashicons dashicons-no-alt"></span></button></div>
+					<div class="ss-modal-body"><pre id="ss-code"></pre></div>
+					<div class="ss-modal-foot" id="ss-modal-foot"></div>
+				</div>
+			</div>
+		</div>
+		<?php
+	}
+
+	private static function row( $r, $sev_label ) {
+		$issues   = (array) json_decode( $r['issues'], true );
+		$sev      = (int) $r['severity'];
+		$codes    = wp_list_pluck( $issues, 'code' );
+		$critical = array_intersect( $codes, array( 'modified_core', 'modified_plugin' ) )
+			|| in_array( strtolower( basename( $r['path'] ) ), array( 'functions.php', 'index.php', 'wp-settings.php', 'wp-load.php' ), true );
+		?>
+		<tr data-id="<?php echo (int) $r['id']; ?>" data-sev="<?php echo (int) $sev; ?>"<?php echo $critical ? ' data-critical="1"' : ''; ?>>
+			<td class="ss-col-sev"><span class="ss-badge sev-<?php echo (int) $sev; ?>"><?php echo esc_html( $sev_label[ $sev ] ); ?></span></td>
+			<td>
+				<code class="ss-path"><?php echo esc_html( $r['path'] ); ?></code>
+				<ul class="ss-issues">
+					<?php foreach ( $issues as $i ) : ?>
+						<li class="sev-<?php echo (int) $i['sev']; ?>">
+							<?php echo esc_html( $i['label'] ); ?>
+							<?php if ( ! empty( $i['line'] ) ) : ?>
+								<span class="ss-line">บรรทัด <?php echo (int) $i['line']; ?></span>
+							<?php endif; ?>
+							<?php if ( ! empty( $i['snippet'] ) ) : ?>
+								<code class="ss-snippet"><?php echo esc_html( $i['snippet'] ); ?></code>
+							<?php endif; ?>
+						</li>
+					<?php endforeach; ?>
+				</ul>
+			</td>
+			<td class="ss-col-meta">
+				<?php echo esc_html( wp_date( 'j M Y H:i', (int) $r['mtime'] ) ); ?><br>
+				<span class="ss-muted"><?php echo esc_html( size_format( (int) $r['size'], 1 ) ); ?></span>
+			</td>
+			<td class="ss-col-act">
+				<button type="button" class="button button-small" data-act="view">ดูโค้ด</button>
+				<button type="button" class="button button-small" data-act="ignore">ไม่สนใจ</button>
+				<button type="button" class="button button-small ss-danger" data-act="quarantine">กักไฟล์</button>
+			</td>
+		</tr>
+		<?php
+	}
+
+	private static function duration( $sec ) {
+		$sec = (int) $sec;
+		return $sec < 60 ? $sec . ' วินาที' : floor( $sec / 60 ) . ' นาที ' . ( $sec % 60 ) . ' วินาที';
+	}
+
+	/* ------------------------------------------------------------------ */
+	/* AJAX                                                                */
+	/* ------------------------------------------------------------------ */
+
+	private static function guard() {
+		if ( ! self::can() || ! check_ajax_referer( 'site_scanner', 'nonce', false ) ) {
+			wp_send_json_error( array( 'message' => 'ไม่มีสิทธิ์ หรือหน้าเว็บหมดอายุ ให้รีเฟรชหน้าแล้วลองใหม่' ), 403 );
+		}
+		@set_time_limit( 60 ); // phpcs:ignore
+	}
+
+	private static function id() {
+		return isset( $_POST['id'] ) ? absint( $_POST['id'] ) : 0; // phpcs:ignore
+	}
+
+	private static function respond( $result ) {
+		if ( is_wp_error( $result ) ) {
+			wp_send_json_error( array( 'message' => $result->get_error_message() ) );
+		}
+		wp_send_json_success( true === $result ? array() : $result );
+	}
+
+	private static function job_status( $job ) {
+		return array(
+			'phase'        => $job['phase'],
+			'offset'       => (int) $job['offset'],
+			'total'        => (int) $job['total'],
+			'found'        => (int) $job['found'],
+			'plugins_done' => (int) $job['plugins_all'] - count( (array) $job['plugins_todo'] ),
+			'plugins_all'  => (int) $job['plugins_all'],
+		);
+	}
+
+	public static function ajax_start() {
+		self::guard();
+		$job = Scanner::job();
+		if ( ! $job || empty( $_POST['resume'] ) ) { // phpcs:ignore
+			$job = Scanner::start();
+		}
+		wp_send_json_success( self::job_status( $job ) );
+	}
+
+	public static function ajax_step() {
+		self::guard();
+		$job = Scanner::step();
+		if ( is_wp_error( $job ) ) {
+			self::respond( $job );
+		}
+		wp_send_json_success( self::job_status( $job ) );
+	}
+
+	public static function ajax_cancel() {
+		self::guard();
+		Scanner::cancel();
+		wp_send_json_success();
+	}
+
+	public static function ajax_ignore() {
+		self::guard();
+		self::respond( Scanner::ignore( self::id() ) );
+	}
+
+	public static function ajax_clear_ignored() {
+		self::guard();
+		Scanner::clear_ignored();
+		wp_send_json_success();
+	}
+
+	public static function ajax_quarantine() {
+		self::guard();
+		self::respond( Quarantine::quarantine( self::id() ) );
+	}
+
+	public static function ajax_restore() {
+		self::guard();
+		self::respond( Quarantine::restore( self::id() ) );
+	}
+
+	public static function ajax_delete() {
+		self::guard();
+		self::respond( Quarantine::delete( self::id() ) );
+	}
+
+	public static function ajax_view() {
+		self::guard();
+		self::respond( Scanner::view( self::id() ) );
+	}
+}

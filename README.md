@@ -1,0 +1,40 @@
+# Site Scanner
+
+ปลั๊กอิน WordPress สำหรับสแกนไฟล์ในเว็บ หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข เมนูอยู่ที่ **Tools → Site Scanner**
+
+## ตรวจอะไรบ้าง
+
+| การตรวจ | รายละเอียด |
+|---|---|
+| WordPress core | เทียบ MD5 ของทุกไฟล์ใน `wp-admin`, `wp-includes` และไฟล์ที่ root กับ checksum จาก api.wordpress.org และแจ้งไฟล์แปลกที่ไม่ใช่ของ WordPress ในโฟลเดอร์ core |
+| ปลั๊กอินจาก wordpress.org | เทียบกับ `downloads.wordpress.org/plugin-checksums/{slug}/{version}.json` และแจ้งไฟล์ PHP ที่ไม่มีในต้นฉบับ |
+| Pattern โค้ดอันตราย | `eval(base64_decode(`, backdoor ที่รันค่าจาก `$_POST`/`$_GET`, web shell, โค้ดถูกซ่อน (base64 ยาว, `\x` escapes, `chr()` chain), include ไฟล์รูป ฯลฯ |
+| ไฟล์ผิดที่ | ไฟล์ PHP ใน `uploads`, ไฟล์ PHP ที่ซ่อน, ไฟล์ `.ico` ที่มีโค้ด |
+| ไฟล์ตั้งค่า | `.htaccess` / `.user.ini` ที่มี `auto_prepend_file`, ตั้งให้รูปรันเป็น PHP, redirect SEO spam |
+
+ไฟล์ที่ checksum ตรงกับต้นฉบับจะถือว่าสะอาดและไม่ตรวจ pattern ซ้ำ ผล false positive จึงน้อยลงมาก
+
+ปลั๊กอินเสียเงินหรือปลั๊กอินที่อัปเดตจากที่อื่น (มี `Update URI` เช่น Bricks หรือปลั๊กอินจาก GitHub) ไม่มี checksum ให้เทียบ จึงตรวจด้วย pattern อย่างเดียว
+
+## การทำงาน
+
+สแกนเป็นช่วงสั้น ๆ ผ่าน AJAX (ช่วงละไม่เกิน ~8 วินาที) จึงไม่ชน PHP timeout บน shared host ถ้าปิดหน้าไประหว่างสแกน เปิดกลับมาจะสแกนต่อเอง
+
+## กักไฟล์
+
+ไฟล์ที่กักจะถูกย้ายไปที่ `wp-content/site-scanner-quarantine/` และเปลี่ยนชื่อเป็น `.quarantined` จึงรันไม่ได้ กด **คืนไฟล์** หรือ **ลบถาวร** ได้ภายหลัง ส่วน `wp-config.php` จะไม่ถูกกัก
+
+## ข้อจำกัด
+
+- ถ้าเว็บโดนเจาะไปแล้ว มัลแวร์อาจแก้ตัวปลั๊กอินนี้ได้ ผลสแกนจึงช่วยหาได้ แต่ไม่ใช่การรับรองว่าเว็บสะอาด 100%
+- ปลั๊กอินนี้ไม่ตรวจโฟลเดอร์ของตัวเอง (เพราะ pattern ในโค้ดจะ match ตัวเอง)
+- ยังไม่สแกนฐานข้อมูล (แผน v2)
+
+## อัปเดต
+
+ปลั๊กอินอัปเดตผ่านหน้า Plugins ของ WordPress เหมือนปลั๊กอินทั่วไป (update now / เปิด auto-updates ได้) โดยดึงจาก GitHub Releases ของ repo นี้ และกด **ตรวจสอบอัปเดต** ใต้ชื่อปลั๊กอินเพื่อเช็กทันทีได้
+
+วิธีออกเวอร์ชันใหม่:
+
+1. แก้ `Version:` ในหัวไฟล์ `site-scanner.php` และ `SITE_SCANNER_VERSION` ให้ตรงกัน (และ `Stable tag` ใน readme.txt)
+2. push ขึ้น `main` แล้ว GitHub Actions จะสร้าง release `v<version>` พร้อม `site-scanner-<version>.zip` ให้เอง
