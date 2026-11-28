@@ -4,7 +4,7 @@ Tags: security, malware, scanner, integrity
 Requires at least: 4.1
 Tested up to: 6.9
 Requires PHP: 5.6
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 License: GPLv2 or later
 
 สแกนไฟล์ WordPress หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข
@@ -20,6 +20,9 @@ License: GPLv2 or later
 เมนูอยู่ที่ Tools → Site Scanner
 
 == Changelog ==
+
+= 1.0.2 =
+* ไม่แจ้ง firewall ของ Wordfence / NinjaFirewall (auto_prepend_file) และไฟล์ข้อมูลที่ขึ้นต้นด้วย exit() เช่น wflogs
 
 = 1.0.1 =
 * รองรับ PHP 5.6+ และ WordPress 4.1+

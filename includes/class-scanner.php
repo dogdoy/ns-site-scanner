@@ -545,7 +545,7 @@ class Scanner {
 			// 2. Files where they shouldn't be.
 			if ( preg_match( '#^(wp-admin|wp-includes)/#', $rel ) && $ctx['core'] ) {
 				$issues[] = self::issue( 'unknown_core_file', self::SEV_MED, 'ไฟล์ที่ไม่ใช่ของ WordPress อยู่ในโฟลเดอร์ core' );
-			} elseif ( $is_php && false === strpos( $rel, '/' ) && $ctx['core'] && ! in_array( $name, array( 'wp-config.php', 'index.php' ), true ) ) {
+			} elseif ( $is_php && false === strpos( $rel, '/' ) && $ctx['core'] && ! in_array( $name, array( 'wp-config.php', 'index.php' ), true ) && ! self::is_wordfence_bootstrap( $abs ) ) {
 				$issues[] = self::issue( 'unknown_root_file', self::SEV_LOW, 'ไฟล์ PHP ที่ไม่ใช่ของ WordPress อยู่ที่ root ของเว็บ' );
 			}
 			if ( $is_php && 0 === strpos( $abs, $ctx['uploads'] ) ) {
@@ -568,7 +568,10 @@ class Scanner {
 				if ( 'ico' === $ext ) {
 					$issues = array_merge( $issues, self::check_ico( $content ) );
 				} elseif ( $is_php ) {
-					$issues = array_merge( $issues, self::check_php( $content ) );
+					// Data files that start with exit()/die() never run the rest (e.g. Wordfence wflogs).
+					if ( ! self::is_data_file( $content ) ) {
+						$issues = array_merge( $issues, self::check_php( $content ) );
+					}
 				} else {
 					$issues = array_merge( $issues, self::check_config( $content, $name, 0 === strpos( $abs, $ctx['uploads'] ) ) );
 				}
@@ -659,8 +662,18 @@ class Scanner {
 
 	public static function check_config( $content, $name, $in_uploads ) {
 		$issues = array();
+		if ( preg_match_all( '/\b(?:auto_prepend_file|auto_append_file)\b\s*=?\s*([\'"]?)([^\'"\r\n;]*)\1/i', $content, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) ) {
+			foreach ( $all as $m ) {
+				$target = trim( $m[2][0] );
+				if ( '' === $target || 'none' === strtolower( $target ) || self::trusted_prepend( $target ) ) {
+					continue;
+				}
+				$off      = $m[0][1];
+				$issues[] = self::issue( 'auto_prepend', self::SEV_HIGH, 'สั่งให้ PHP โหลดไฟล์แทรกเข้าทุกหน้า (auto_prepend/append)', self::line_at( $content, $off ), self::snippet( $content, $off ) );
+				break;
+			}
+		}
 		$sigs   = array(
-			array( 'auto_prepend', '/\b(?:auto_prepend_file|auto_append_file)\b/i', self::SEV_HIGH, 'สั่งให้ PHP โหลดไฟล์แทรกเข้าทุกหน้า (auto_prepend/append)' ),
 			array( 'image_as_php', '/(?:AddHandler|AddType|SetHandler)\s+[^\n]*(?:php|x-httpd)[^\n]*\.(?:jpe?g|png|gif|ico|txt|html?|bmp)\b/i', self::SEV_HIGH, 'ตั้งให้ไฟล์รูป/ข้อความรันเป็น PHP' ),
 			array( 'seo_redirect', '/RewriteCond\s+%\{HTTP_(?:USER_AGENT|REFERER)\}[^\n]*(?:google|bing|yahoo|yandex|baidu)/i', self::SEV_MED, 'redirect ตาม bot ของ search engine หรือ referer (SEO spam)' ),
 		);
@@ -689,6 +702,50 @@ class Scanner {
 			return array( self::issue( 'ico_fake', self::SEV_MED, 'ไฟล์ .ico ไม่ใช่ไฟล์รูปจริง' ) );
 		}
 		return array();
+	}
+
+	/**
+	 * PHP file whose first statement is exit()/die(): nothing after it can run
+	 * (plugins store data this way, e.g. Wordfence wflogs/*.php).
+	 */
+	public static function is_data_file( $content ) {
+		return (bool) preg_match( '/\A(?:\xEF\xBB\xBF)?<\?php\s+(?:exit|die)\s*(?:\(\s*(?:\'[^\'\n]{0,200}\'|"[^"\n]{0,200}"|\d+)?\s*\))?\s*;/i', $content );
+	}
+
+	/** Exactly the wordfence-waf.php that Wordfence writes (no extra code). */
+	public static function is_wordfence_bootstrap( $abs ) {
+		if ( 'wordfence-waf.php' !== strtolower( basename( $abs ) ) || ! is_file( $abs ) || filesize( $abs ) > 4096 ) {
+			return false;
+		}
+		$code = preg_replace( '#^\s*//[^\n]*$#m', '', (string) file_get_contents( $abs ) ); // phpcs:ignore
+		$code = preg_replace( '/\s+/', '', $code );
+		$path = '\'(?:[^\'\\\\]|\.\.)*\'';
+		return (bool) preg_match(
+			'#\A<\?php(?:if\(file_exists\(__DIR__\.' . $path . '\)\){define\("WFWAF_LOG_PATH",__DIR__\.' . $path . '\);include_once__DIR__\.\'[^\'\\\\]*wordfence/waf/bootstrap\.php\';})\z#',
+			$code
+		);
+	}
+
+	/** auto_prepend_file targets written by known firewalls. */
+	private static function trusted_prepend( $target ) {
+		$real = realpath( $target );
+		if ( ! $real ) {
+			return false;
+		}
+		$real    = self::norm( $real );
+		$plugins = self::norm( WP_PLUGIN_DIR );
+		if ( self::is_wordfence_bootstrap( $real ) ) {
+			return true;
+		}
+		// Plugin files are checked against wordpress.org checksums separately.
+		return in_array(
+			$real,
+			array(
+				$plugins . '/wordfence/waf/bootstrap.php',
+				$plugins . '/ninjafirewall/lib/firewall.php',
+			),
+			true
+		);
 	}
 
 	/** 1-based line number of a byte offset. */

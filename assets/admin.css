@@ -31,7 +31,7 @@
 .ss-table td { vertical-align: top; padding: 12px 10px; }
 .ss-table tr.ss-done { opacity: .3; transition: opacity .3s; }
 .ss-col-sev { width: 64px; }
-.ss-col-meta { width: 130px; color: #50575e; font-size: 12px; }
+.ss-col-meta { width: 130px; color: #50575e; font-size: 12px; white-space: nowrap; }
 .ss-col-act { width: 220px; text-align: right; white-space: nowrap; }
 .ss-col-act .button { margin: 0 0 4px 4px; }
 .ss-muted { color: #8c8f94; }
