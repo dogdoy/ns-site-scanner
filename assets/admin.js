@@ -5,6 +5,55 @@
 	var $ = function (id) { return document.getElementById(id); };
 	var stopped = false;
 
+	/* In-page dialogs: browsers can silently block window.confirm()/alert()
+	   ("don't let this page create more dialogs"), which made buttons look dead. */
+	function dialog(message, withCancel, okLabel) {
+		return new Promise(function (resolve) {
+			var wrap = document.createElement('div');
+			wrap.className = 'ss-modal ss-dialog';
+			var box = document.createElement('div');
+			box.className = 'ss-modal-box';
+			box.setAttribute('role', 'dialog');
+			box.setAttribute('aria-modal', 'true');
+			var body = document.createElement('div');
+			body.className = 'ss-dialog-body';
+			body.textContent = message;
+			var foot = document.createElement('div');
+			foot.className = 'ss-dialog-foot';
+			var ok = document.createElement('button');
+			ok.type = 'button';
+			ok.className = 'button button-primary';
+			ok.textContent = okLabel || 'ตกลง';
+			var done = function (v) {
+				document.removeEventListener('keydown', onKey);
+				wrap.remove();
+				resolve(v);
+			};
+			var onKey = function (e) {
+				if (e.key === 'Escape') { done(false); }
+			};
+			if (withCancel) {
+				var cancel = document.createElement('button');
+				cancel.type = 'button';
+				cancel.className = 'button';
+				cancel.textContent = 'ยกเลิก';
+				cancel.addEventListener('click', function () { done(false); });
+				foot.appendChild(cancel);
+			}
+			ok.addEventListener('click', function () { done(true); });
+			foot.appendChild(ok);
+			box.appendChild(body);
+			box.appendChild(foot);
+			wrap.appendChild(box);
+			wrap.addEventListener('click', function (e) { if (e.target === wrap && withCancel) { done(false); } });
+			document.addEventListener('keydown', onKey);
+			document.body.appendChild(wrap);
+			ok.focus();
+		});
+	}
+	function ask(message, okLabel) { return dialog(message, true, okLabel); }
+	function tell(message) { return dialog(message, false); }
+
 	function post(action, data) {
 		var body = new FormData();
 		body.append('action', 'ns_site_scanner_' + action);
@@ -152,8 +201,9 @@
 			msg = 'ไฟล์นี้เป็นไฟล์ที่เว็บใช้งานอยู่ (มีโค้ดปกติปนกับโค้ดแปลกปลอม) ถ้ากัก เว็บน่าจะใช้งานไม่ได้\n\n' +
 				'แนะนำ: แก้ไขลบเฉพาะโค้ดแปลกปลอมออก หรือติดตั้ง WordPress / ปลั๊กอิน / ธีมนั้นใหม่เพื่อให้ได้ไฟล์ต้นฉบับ\n\nยังต้องการกักไฟล์นี้อยู่ไหม?';
 		}
-		if (msg && !window.confirm(msg)) { return; }
-		doAction(act, id, tr, btn);
+		(msg ? ask(msg) : Promise.resolve(true)).then(function (yes) {
+			if (yes) { doAction(act, id, tr, btn); }
+		});
 	});
 
 	function doAction(act, id, tr, btn) {
@@ -162,7 +212,8 @@
 		if (btn) { btn.classList.add('is-busy'); }
 		return post(act, (act === 'undo_fix' || act === 'dismiss_fix') ? { fix: id } : { id: id }).then(function (res) {
 			closeView();
-			if (res && res.message) { window.alert(res.message); }
+			return (res && res.message ? tell(res.message) : Promise.resolve()).then(function () { return res; });
+		}).then(function () {
 			if (tr) {
 				tr.classList.add('ss-done');
 				setTimeout(function () {
@@ -176,7 +227,7 @@
 		}).catch(function (err) {
 			buttons.forEach(function (b) { b.disabled = false; });
 			if (btn) { btn.classList.remove('is-busy'); }
-			window.alert(err.message);
+			tell(err.message);
 		});
 	}
 
@@ -199,28 +250,34 @@
 		var msg = act === 'delete_folder'
 			? 'ลบโฟลเดอร์ ' + key + ' ทั้งหมด?\n\nจะสำรองเป็นไฟล์ zip ไว้ในโฟลเดอร์กักไฟล์ก่อนลบ'
 			: 'ลบปลั๊กอินนี้? WordPress จะรันขั้นตอน uninstall ของปลั๊กอิน (อาจลบข้อมูลตั้งค่าของปลั๊กอินด้วย) แบบเดียวกับกดลบในหน้า Plugins\n\nลบแล้วกู้คืนไม่ได้';
-		if (!window.confirm(msg)) { return; }
+		var label = btn.textContent;
 		var buttons = tr.querySelectorAll('button');
-		buttons.forEach(function (b) { b.disabled = true; });
-		btn.textContent = 'กำลังลบ…';
-		var run = function (extra) {
-			return postErr(act, Object.assign({ key: key }, extra || {})).then(function (json) {
-				if (json && json.success) {
-					window.alert(json.data.message);
-					window.location.reload();
-					return;
-				}
-				var d = (json && json.data) || {};
-				if (d.code === 'nss_no_zip' && window.confirm(d.message + '\n\nลบโดยไม่สำรองไหม? ลบแล้วกู้คืนไม่ได้')) {
-					return run({ nobackup: 1 });
-				}
-				throw new Error(d.message || 'เกิดข้อผิดพลาด');
+		ask(msg, 'ลบ').then(function (yes) {
+			if (!yes) { return; }
+			buttons.forEach(function (b) { b.disabled = true; });
+			btn.textContent = 'กำลังลบ…';
+			var run = function (extra) {
+				var data = { key: key };
+				if (extra) { Object.keys(extra).forEach(function (k) { data[k] = extra[k]; }); }
+				return postErr(act, data).then(function (json) {
+					if (json && json.success) {
+						return tell(json.data.message).then(function () { window.location.reload(); });
+					}
+					var d = (json && json.data) || {};
+					if (d.code === 'nss_no_zip') {
+						return ask(d.message + '\n\nลบโดยไม่สำรองไหม? ลบแล้วกู้คืนไม่ได้', 'ลบโดยไม่สำรอง').then(function (again) {
+							if (again) { return run({ nobackup: 1 }); }
+							throw new Error('ยกเลิกแล้ว ไม่ได้ลบอะไร');
+						});
+					}
+					throw new Error(d.message || 'เกิดข้อผิดพลาด');
+				});
+			};
+			return run().catch(function (err) {
+				buttons.forEach(function (b) { b.disabled = false; });
+				btn.textContent = label;
+				return tell(err.message);
 			});
-		};
-		run().catch(function (err) {
-			window.alert(err.message);
-			buttons.forEach(function (b) { b.disabled = false; });
-			btn.textContent = act === 'delete_folder' ? 'ลบโฟลเดอร์ (สำรองเป็น zip)' : 'ลบปลั๊กอิน';
 		});
 	});
 

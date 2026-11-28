@@ -43,8 +43,11 @@ class Admin {
 		if ( 'tools_page_' . self::SLUG !== $hook ) {
 			return;
 		}
-		wp_enqueue_style( 'ns-site-scanner', NS_SITE_SCANNER_URL . 'assets/admin.css', array(), NS_SITE_SCANNER_VERSION );
-		wp_enqueue_script( 'ns-site-scanner', NS_SITE_SCANNER_URL . 'assets/admin.js', array(), NS_SITE_SCANNER_VERSION, true );
+		// Add the file time to the version so caches that keep old ?ver= copies still pick up changes.
+		$css = NS_SITE_SCANNER_DIR . 'assets/admin.css';
+		$js  = NS_SITE_SCANNER_DIR . 'assets/admin.js';
+		wp_enqueue_style( 'ns-site-scanner', NS_SITE_SCANNER_URL . 'assets/admin.css', array(), NS_SITE_SCANNER_VERSION . '.' . (int) @filemtime( $css ) ); // phpcs:ignore
+		wp_enqueue_script( 'ns-site-scanner', NS_SITE_SCANNER_URL . 'assets/admin.js', array(), NS_SITE_SCANNER_VERSION . '.' . (int) @filemtime( $js ), true ); // phpcs:ignore
 		wp_localize_script(
 			'ns-site-scanner',
 			'NSSiteScanner',
@@ -322,6 +325,9 @@ class Admin {
 
 	public static function ajax_start() {
 		self::guard();
+		if ( ! Scanner::signatures_ok() ) {
+			wp_send_json_error( array( 'message' => 'ไฟล์ includes/signatures.json หายหรือเสีย — ติดตั้งปลั๊กอินใหม่' ) );
+		}
 		$job = Scanner::job();
 		if ( ! $job || empty( $_POST['resume'] ) ) { // phpcs:ignore
 			$job = Scanner::start();

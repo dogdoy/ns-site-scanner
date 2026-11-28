@@ -643,31 +643,42 @@ class Scanner {
 	/* Heuristics                                                          */
 	/* ------------------------------------------------------------------ */
 
-	/** [code, regex, severity, Thai label] */
+	/**
+	 * Detection patterns live in signatures.json (data, not code) so other
+	 * scanners don't mistake this plugin's rule list for malware.
+	 */
+	public static function signatures() {
+		static $sigs = null;
+		if ( null === $sigs ) {
+			$file = __DIR__ . '/signatures.json';
+			$sigs = is_readable( $file ) ? json_decode( (string) file_get_contents( $file ), true ) : null; // phpcs:ignore
+			if ( ! is_array( $sigs ) || empty( $sigs['php'] ) ) {
+				$sigs = array();
+			}
+		}
+		return $sigs;
+	}
+
+	public static function signatures_ok() {
+		return (bool) self::signatures();
+	}
+
+	private static function sig( $key ) {
+		$s = self::signatures();
+		return isset( $s[ $key ] ) ? $s[ $key ] : null;
+	}
+
+	/** @return array [code, regex, severity, Thai label] */
+	private static function sig_list( $key ) {
+		$out = array();
+		foreach ( (array) self::sig( $key ) as $x ) {
+			$out[] = array( $x['code'], $x['re'], (int) $x['sev'], $x['label'] );
+		}
+		return $out;
+	}
+
 	public static function php_signatures() {
-		$in = '\$_(?:POST|GET|REQUEST|COOKIE|SERVER)\b';
-		return array(
-			array( 'eval_decode', '/\b(?:eval|assert)\s*\(\s*@?\s*(?:base64_decode|gzinflate|gzuncompress|gzdecode|str_rot13|strrev|hex2bin|rawurldecode|urldecode|convert_uudecode)\s*\(/i', self::SEV_HIGH, 'eval() รันโค้ดที่ถูกถอดรหัส — รูปแบบมัลแวร์ที่พบบ่อยที่สุด' ),
-			array( 'eval_input', '/\b(?:eval|assert|create_function)\s*\(\s*(?:@|stripslashes\s*\(|base64_decode\s*\(|trim\s*\(|urldecode\s*\()*\s*' . $in . '/i', self::SEV_HIGH, 'รันโค้ดที่ผู้เข้าชมส่งมาโดยตรง (backdoor)' ),
-			array( 'remote_exec', '/\b(?:eval|assert)\s*\([^;]{0,60}?(?:file_get_contents|curl_exec|wp_remote_retrieve_body|fgets)\s*\(/i', self::SEV_HIGH, 'ดึงโค้ดจากภายนอกมารัน' ),
-			array( 'exec_input', '/\b(?:system|exec|shell_exec|passthru|popen|proc_open|pcntl_exec)\s*\([^;]{0,60}?' . $in . '/i', self::SEV_HIGH, 'สั่งคำสั่ง shell ด้วยค่าจากผู้เข้าชม' ),
-			array( 'input_call', '/\$_(?:POST|GET|REQUEST|COOKIE)\s*\[[^\]]{1,40}\]\s*\(/i', self::SEV_HIGH, 'เรียกฟังก์ชันจากชื่อที่ผู้เข้าชมส่งมา' ),
-			array( 'backtick_input', '/^(?![ \t]*(?:\*|\/\/|#|\/\*))(?:(?!\/\/)[^\n`])*`[^`\n]{0,40}\$_(?:POST|GET|REQUEST|COOKIE)\b[^`\n]{0,80}`/m', self::SEV_HIGH, 'รันคำสั่ง shell ผ่าน backtick ด้วยค่าจากผู้เข้าชม' ),
-			array( 'webshell', '/\b(?:FilesMan|b374k|c99shell|r57shell|IndoXploit|WSO\s?[0-9.]+|Alfa\s?(?:Shell|Team)|Mini\s?Shell|0x1999|Sh3ll)\b/i', self::SEV_HIGH, 'พบชื่อ web shell ที่รู้จัก' ),
-			array( 'include_nonphp', '/\b(?:include|require)(?:_once)?\b\s*\(?\s*[^;\n]{0,120}?\.(?:ico|png|jpe?g|gif|bmp|webp|zip)[\'"]\s*\)?\s*;/i', self::SEV_HIGH, 'include ไฟล์รูป/ไอคอนเป็น PHP (ซ่อนโค้ดไว้ในไฟล์รูป)' ),
-			array( 'include_txt', '/\b(?:include|require)(?:_once)?\b\s*\(?\s*[^;\n]{0,120}?\.txt[\'"]\s*\)?\s*;/i', self::SEV_LOW, 'include ไฟล์ .txt เป็น PHP (ปกติไม่ค่อยทำ ควรเปิดดู)' ),
-			array( 'preg_e', '/preg_replace\s*\(\s*([\'"])([^\w\s\\\\]).{0,200}?\2[imsxuADSUXJ]*e[imsxuADSUXJ]*\1/', self::SEV_MED, 'preg_replace แบบ /e (รันโค้ดได้)' ),
-			array( 'decode_chain', '/\b(?:gzinflate|gzuncompress|gzdecode|str_rot13|base64_decode)\s*\(\s*(?:base64_decode|str_rot13|strrev|gzinflate|gzuncompress)\s*\(/i', self::SEV_MED, 'ถอดรหัสซ้อนกันหลายชั้น (โค้ดถูกซ่อน)' ),
-			array( 'long_base64', '/[\'"][A-Za-z0-9+\/]{800,}+={0,2}[\'"]/', self::SEV_MED, 'ข้อความ base64 ยาวผิดปกติ (อาจซ่อนโค้ด)' ),
-			array( 'hex_escapes', '/(?:\\\\x[0-9a-fA-F]{2}){80,}+/', self::SEV_MED, 'ข้อความเข้ารหัสแบบ \\x ยาวผิดปกติ' ),
-			array( 'chr_chain', '/(?:chr\s*\(\s*\d+\s*\)\s*\.\s*){12,}+/i', self::SEV_MED, 'ประกอบข้อความด้วย chr() ต่อกันยาว' ),
-			array( 'globals_call', '/\$GLOBALS\s*\[\s*[\'"][^\'"]{1,40}[\'"]\s*\]\s*\[\s*\d+\s*\]\s*\(/', self::SEV_MED, 'เรียกฟังก์ชันผ่าน $GLOBALS แบบซ่อนชื่อ' ),
-			array( 'var_func_decode', '/\$[a-z_]\w*\s*=\s*[\'"](?:base64_decode|gzinflate|str_rot13|assert|eval|create_function)[\'"]\s*;/i', self::SEV_MED, 'เก็บชื่อฟังก์ชันอันตรายในตัวแปรเพื่อเรียกแบบซ่อน' ),
-			array( 'write_input', '/\b(?:file_put_contents|fwrite|fputs)\s*\([^;]{0,100}?\$_(?:POST|GET|REQUEST|COOKIE)\b/i', self::SEV_MED, 'เขียนไฟล์ด้วยค่าจากผู้เข้าชม' ),
-			array( 'fromcharcode', '/String\.fromCharCode\s*\(\s*(?:\d+\s*,\s*){40,}+/i', self::SEV_MED, 'สคริปต์ JS ถูกเข้ารหัสด้วย fromCharCode' ),
-			array( 'bad_script', '/<script[^>]+src\s*=\s*[\'"]?https?:\/\/[^\'"\s>]*\.(?:xyz|top|tk|ml|ga|cf|gq|icu|buzz|cyou|rest|monster)\//i', self::SEV_MED, 'ฝังสคริปต์จากโดเมนที่มักใช้ปล่อยมัลแวร์' ),
-			array( 'hide_errors', '/error_reporting\s*\(\s*0\s*\)\s*;[^\n]{0,80}?(?:set_time_limit\s*\(\s*0|ignore_user_abort\s*\(\s*(?:1|true))/i', self::SEV_LOW, 'ปิด error + ไม่จำกัดเวลา (พบบ่อยในสคริปต์อันตราย)' ),
-		);
+		return self::sig_list( 'php' );
 	}
 
 	public static function check_php( $content ) {
@@ -680,7 +691,7 @@ class Scanner {
 		}
 		// Decoding layers alone are common (plugins obscure stored data); suspicious when code is also run.
 		foreach ( $issues as $k => $i ) {
-			if ( 'decode_chain' === $i['code'] && ! preg_match( '/\b(?:eval|assert|create_function)\s*\(|\$[a-z_]\w*\s*\(\s*\$/i', $content ) ) {
+			if ( 'decode_chain' === $i['code'] && ! ( self::sig( 'exec_marker_re' ) && preg_match( self::sig( 'exec_marker_re' ), $content ) ) ) {
 				$issues[ $k ]['sev']   = self::SEV_LOW;
 				$issues[ $k ]['label'] = 'ถอดรหัสซ้อนกันหลายชั้น แต่ไม่พบการรันโค้ดในไฟล์ (มักเป็นการเข้ารหัสข้อมูลของปลั๊กอิน)';
 			}
@@ -697,7 +708,7 @@ class Scanner {
 
 	public static function check_config( $content, $name, $in_uploads ) {
 		$issues = array();
-		if ( preg_match_all( '/\b(?:auto_prepend_file|auto_append_file)\b\s*=?\s*([\'"]?)([^\'"\r\n;]*)\1/i', $content, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) ) {
+		if ( self::sig( 'prepend_re' ) && preg_match_all( self::sig( 'prepend_re' ), $content, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) ) {
 			foreach ( $all as $m ) {
 				$target = trim( $m[2][0] );
 				if ( '' === $target || 'none' === strtolower( $target ) || self::trusted_prepend( $target ) ) {
@@ -728,12 +739,9 @@ class Scanner {
 				break;
 			}
 		}
-		$sigs   = array(
-			array( 'image_as_php', '/(?:AddHandler|AddType|SetHandler)\s+[^\n]*(?:php|x-httpd)[^\n]*\.(?:jpe?g|png|gif|ico|txt|html?|bmp)\b/i', self::SEV_HIGH, 'ตั้งให้ไฟล์รูป/ข้อความรันเป็น PHP' ),
-			array( 'seo_redirect', '/RewriteCond\s+%\{HTTP_(?:USER_AGENT|REFERER)\}[^\n]*(?:google|bing|yahoo|yandex|baidu)/i', self::SEV_MED, 'redirect ตาม bot ของ search engine หรือ referer (SEO spam)' ),
-		);
+		$sigs = self::sig_list( 'config' );
 		if ( $in_uploads ) {
-			$sigs[] = array( 'php_handler_uploads', '/(?:AddHandler|AddType|SetHandler)\s+[^\n]*(?:php|x-httpd)/i', self::SEV_HIGH, 'เปิดให้รัน PHP ในโฟลเดอร์ uploads' );
+			$sigs = array_merge( $sigs, self::sig_list( 'config_uploads' ) );
 		}
 		foreach ( $sigs as $sig ) {
 			if ( preg_match( $sig[1], $content, $m, PREG_OFFSET_CAPTURE ) ) {
@@ -748,7 +756,7 @@ class Scanner {
 		if ( '' === $content ) {
 			return array();
 		}
-		if ( preg_match( '/<\?php|\beval\s*\(|base64_decode\s*\(|\$_(?:POST|GET|REQUEST|COOKIE)/i', $content, $m, PREG_OFFSET_CAPTURE ) ) {
+		if ( self::sig( 'ico_code_re' ) && preg_match( self::sig( 'ico_code_re' ), $content, $m, PREG_OFFSET_CAPTURE ) ) {
 			return array( self::issue( 'ico_code', self::SEV_HIGH, 'ไฟล์ .ico มีโค้ด PHP ซ่อนอยู่', self::line_at( $content, $m[0][1] ), self::snippet( $content, $m[0][1] ) ) );
 		}
 		// Real icons start with 00 00 01 00; many sites use PNG renamed to .ico, which is fine.

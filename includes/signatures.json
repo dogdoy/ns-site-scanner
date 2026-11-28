@@ -1,0 +1,150 @@
+{
+    "version": 1,
+    "php": [
+        {
+            "code": "eval_decode",
+            "re": "/\\b(?:eval|assert)\\s*\\(\\s*@?\\s*(?:base64_decode|gzinflate|gzuncompress|gzdecode|str_rot13|strrev|hex2bin|rawurldecode|urldecode|convert_uudecode)\\s*\\(/i",
+            "sev": 3,
+            "label": "eval() รันโค้ดที่ถูกถอดรหัส — รูปแบบมัลแวร์ที่พบบ่อยที่สุด"
+        },
+        {
+            "code": "eval_input",
+            "re": "/\\b(?:eval|assert|create_function)\\s*\\(\\s*(?:@|stripslashes\\s*\\(|base64_decode\\s*\\(|trim\\s*\\(|urldecode\\s*\\()*\\s*\\$_(?:POST|GET|REQUEST|COOKIE|SERVER)\\b/i",
+            "sev": 3,
+            "label": "รันโค้ดที่ผู้เข้าชมส่งมาโดยตรง (backdoor)"
+        },
+        {
+            "code": "remote_exec",
+            "re": "/\\b(?:eval|assert)\\s*\\([^;]{0,60}?(?:file_get_contents|curl_exec|wp_remote_retrieve_body|fgets)\\s*\\(/i",
+            "sev": 3,
+            "label": "ดึงโค้ดจากภายนอกมารัน"
+        },
+        {
+            "code": "exec_input",
+            "re": "/\\b(?:system|exec|shell_exec|passthru|popen|proc_open|pcntl_exec)\\s*\\([^;]{0,60}?\\$_(?:POST|GET|REQUEST|COOKIE|SERVER)\\b/i",
+            "sev": 3,
+            "label": "สั่งคำสั่ง shell ด้วยค่าจากผู้เข้าชม"
+        },
+        {
+            "code": "input_call",
+            "re": "/\\$_(?:POST|GET|REQUEST|COOKIE)\\s*\\[[^\\]]{1,40}\\]\\s*\\(/i",
+            "sev": 3,
+            "label": "เรียกฟังก์ชันจากชื่อที่ผู้เข้าชมส่งมา"
+        },
+        {
+            "code": "backtick_input",
+            "re": "/^(?![ \\t]*(?:\\*|\\/\\/|#|\\/\\*))(?:(?!\\/\\/)[^\\n`])*`[^`\\n]{0,40}\\$_(?:POST|GET|REQUEST|COOKIE)\\b[^`\\n]{0,80}`/m",
+            "sev": 3,
+            "label": "รันคำสั่ง shell ผ่าน backtick ด้วยค่าจากผู้เข้าชม"
+        },
+        {
+            "code": "webshell",
+            "re": "/\\b(?:FilesMan|b374k|c99shell|r57shell|IndoXploit|WSO\\s?[0-9.]+|Alfa\\s?(?:Shell|Team)|Mini\\s?Shell|0x1999|Sh3ll)\\b/i",
+            "sev": 3,
+            "label": "พบชื่อ web shell ที่รู้จัก"
+        },
+        {
+            "code": "include_nonphp",
+            "re": "/\\b(?:include|require)(?:_once)?\\b\\s*\\(?\\s*[^;\\n]{0,120}?\\.(?:ico|png|jpe?g|gif|bmp|webp|zip)['\"]\\s*\\)?\\s*;/i",
+            "sev": 3,
+            "label": "include ไฟล์รูป/ไอคอนเป็น PHP (ซ่อนโค้ดไว้ในไฟล์รูป)"
+        },
+        {
+            "code": "include_txt",
+            "re": "/\\b(?:include|require)(?:_once)?\\b\\s*\\(?\\s*[^;\\n]{0,120}?\\.txt['\"]\\s*\\)?\\s*;/i",
+            "sev": 1,
+            "label": "include ไฟล์ .txt เป็น PHP (ปกติไม่ค่อยทำ ควรเปิดดู)"
+        },
+        {
+            "code": "preg_e",
+            "re": "/preg_replace\\s*\\(\\s*(['\"])([^\\w\\s\\\\]).{0,200}?\\2[imsxuADSUXJ]*e[imsxuADSUXJ]*\\1/",
+            "sev": 2,
+            "label": "preg_replace แบบ /e (รันโค้ดได้)"
+        },
+        {
+            "code": "decode_chain",
+            "re": "/\\b(?:gzinflate|gzuncompress|gzdecode|str_rot13|base64_decode)\\s*\\(\\s*(?:base64_decode|str_rot13|strrev|gzinflate|gzuncompress)\\s*\\(/i",
+            "sev": 2,
+            "label": "ถอดรหัสซ้อนกันหลายชั้น (โค้ดถูกซ่อน)"
+        },
+        {
+            "code": "long_base64",
+            "re": "/['\"][A-Za-z0-9+\\/]{800,}+={0,2}['\"]/",
+            "sev": 2,
+            "label": "ข้อความ base64 ยาวผิดปกติ (อาจซ่อนโค้ด)"
+        },
+        {
+            "code": "hex_escapes",
+            "re": "/(?:\\\\x[0-9a-fA-F]{2}){80,}+/",
+            "sev": 2,
+            "label": "ข้อความเข้ารหัสแบบ \\x ยาวผิดปกติ"
+        },
+        {
+            "code": "chr_chain",
+            "re": "/(?:chr\\s*\\(\\s*\\d+\\s*\\)\\s*\\.\\s*){12,}+/i",
+            "sev": 2,
+            "label": "ประกอบข้อความด้วย chr() ต่อกันยาว"
+        },
+        {
+            "code": "globals_call",
+            "re": "/\\$GLOBALS\\s*\\[\\s*['\"][^'\"]{1,40}['\"]\\s*\\]\\s*\\[\\s*\\d+\\s*\\]\\s*\\(/",
+            "sev": 2,
+            "label": "เรียกฟังก์ชันผ่าน $GLOBALS แบบซ่อนชื่อ"
+        },
+        {
+            "code": "var_func_decode",
+            "re": "/\\$[a-z_]\\w*\\s*=\\s*['\"](?:base64_decode|gzinflate|str_rot13|assert|eval|create_function)['\"]\\s*;/i",
+            "sev": 2,
+            "label": "เก็บชื่อฟังก์ชันอันตรายในตัวแปรเพื่อเรียกแบบซ่อน"
+        },
+        {
+            "code": "write_input",
+            "re": "/\\b(?:file_put_contents|fwrite|fputs)\\s*\\([^;]{0,100}?\\$_(?:POST|GET|REQUEST|COOKIE)\\b/i",
+            "sev": 2,
+            "label": "เขียนไฟล์ด้วยค่าจากผู้เข้าชม"
+        },
+        {
+            "code": "fromcharcode",
+            "re": "/String\\.fromCharCode\\s*\\(\\s*(?:\\d+\\s*,\\s*){40,}+/i",
+            "sev": 2,
+            "label": "สคริปต์ JS ถูกเข้ารหัสด้วย fromCharCode"
+        },
+        {
+            "code": "bad_script",
+            "re": "/<script[^>]+src\\s*=\\s*['\"]?https?:\\/\\/[^'\"\\s>]*\\.(?:xyz|top|tk|ml|ga|cf|gq|icu|buzz|cyou|rest|monster)\\//i",
+            "sev": 2,
+            "label": "ฝังสคริปต์จากโดเมนที่มักใช้ปล่อยมัลแวร์"
+        },
+        {
+            "code": "hide_errors",
+            "re": "/error_reporting\\s*\\(\\s*0\\s*\\)\\s*;[^\\n]{0,80}?(?:set_time_limit\\s*\\(\\s*0|ignore_user_abort\\s*\\(\\s*(?:1|true))/i",
+            "sev": 1,
+            "label": "ปิด error + ไม่จำกัดเวลา (พบบ่อยในสคริปต์อันตราย)"
+        }
+    ],
+    "config": [
+        {
+            "code": "image_as_php",
+            "re": "/(?:AddHandler|AddType|SetHandler)\\s+[^\\n]*(?:php|x-httpd)[^\\n]*\\.(?:jpe?g|png|gif|ico|txt|html?|bmp)\\b/i",
+            "sev": 3,
+            "label": "ตั้งให้ไฟล์รูป/ข้อความรันเป็น PHP"
+        },
+        {
+            "code": "seo_redirect",
+            "re": "/RewriteCond\\s+%\\{HTTP_(?:USER_AGENT|REFERER)\\}[^\\n]*(?:google|bing|yahoo|yandex|baidu)/i",
+            "sev": 2,
+            "label": "redirect ตาม bot ของ search engine หรือ referer (SEO spam)"
+        }
+    ],
+    "config_uploads": [
+        {
+            "code": "php_handler_uploads",
+            "re": "/(?:AddHandler|AddType|SetHandler)\\s+[^\\n]*(?:php|x-httpd)/i",
+            "sev": 3,
+            "label": "เปิดให้รัน PHP ในโฟลเดอร์ uploads"
+        }
+    ],
+    "prepend_re": "/\\b(?:auto_prepend_file|auto_append_file)\\b\\s*=?\\s*(['\"]?)([^'\"\\r\\n;]*)\\1/i",
+    "exec_marker_re": "/\\b(?:eval|assert|create_function)\\s*\\(|\\$[a-z_]\\w*\\s*\\(\\s*\\$/i",
+    "ico_code_re": "/<\\?php|\\beval\\s*\\(|base64_decode\\s*\\(|\\$_(?:POST|GET|REQUEST|COOKIE)/i"
+}
