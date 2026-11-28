@@ -4,7 +4,7 @@ Tags: security, malware, scanner, integrity
 Requires at least: 4.1
 Tested up to: 6.9
 Requires PHP: 5.6
-Stable tag: 1.2.2
+Stable tag: 1.3.0
 License: GPLv2 or later
 
 สแกนไฟล์ WordPress หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข
@@ -20,6 +20,10 @@ License: GPLv2 or later
 เมนูอยู่ที่ Tools → NS Site Scanner
 
 == Changelog ==
+
+= 1.3.0 =
+* ส่วน "โค้ดที่ไม่ได้ใช้งาน": โฟลเดอร์ปลั๊กอินที่ปิดไว้ (เช่น plugins_disabled) ลบได้พร้อมสำรองเป็น zip และปลั๊กอินที่ไม่ได้เปิดใช้ลบได้แบบเดียวกับหน้า Plugins
+* ผลสแกนในโค้ดที่ไม่ได้ใช้งานมีป้าย "ไม่ได้ใช้งาน"
 
 = 1.2.2 =
 * ถอดรหัสหลายชั้นที่ไม่มีการรันโค้ดในไฟล์ ลดเป็นระดับต่ำ

@@ -180,6 +180,50 @@
 		});
 	}
 
+	/* ---------------- Unused code ---------------- */
+
+	function postErr(action, data) {
+		var body = new FormData();
+		body.append('action', 'ns_site_scanner_' + action);
+		body.append('nonce', cfg.nonce);
+		Object.keys(data).forEach(function (k) { body.append(k, data[k]); });
+		return fetch(cfg.ajax, { method: 'POST', body: body, credentials: 'same-origin' }).then(function (r) { return r.json(); });
+	}
+
+	document.addEventListener('click', function (e) {
+		var btn = e.target.closest('[data-unused-act]');
+		if (!btn) { return; }
+		var tr = btn.closest('tr');
+		var act = btn.dataset.unusedAct;
+		var key = tr.dataset.key;
+		var msg = act === 'delete_folder'
+			? 'ลบโฟลเดอร์ ' + key + ' ทั้งหมด?\n\nจะสำรองเป็นไฟล์ zip ไว้ในโฟลเดอร์กักไฟล์ก่อนลบ'
+			: 'ลบปลั๊กอินนี้? WordPress จะรันขั้นตอน uninstall ของปลั๊กอิน (อาจลบข้อมูลตั้งค่าของปลั๊กอินด้วย) แบบเดียวกับกดลบในหน้า Plugins\n\nลบแล้วกู้คืนไม่ได้';
+		if (!window.confirm(msg)) { return; }
+		var buttons = tr.querySelectorAll('button');
+		buttons.forEach(function (b) { b.disabled = true; });
+		btn.textContent = 'กำลังลบ…';
+		var run = function (extra) {
+			return postErr(act, Object.assign({ key: key }, extra || {})).then(function (json) {
+				if (json && json.success) {
+					window.alert(json.data.message);
+					window.location.reload();
+					return;
+				}
+				var d = (json && json.data) || {};
+				if (d.code === 'nss_no_zip' && window.confirm(d.message + '\n\nลบโดยไม่สำรองไหม? ลบแล้วกู้คืนไม่ได้')) {
+					return run({ nobackup: 1 });
+				}
+				throw new Error(d.message || 'เกิดข้อผิดพลาด');
+			});
+		};
+		run().catch(function (err) {
+			window.alert(err.message);
+			buttons.forEach(function (b) { b.disabled = false; });
+			btn.textContent = act === 'delete_folder' ? 'ลบโฟลเดอร์ (สำรองเป็น zip)' : 'ลบปลั๊กอิน';
+		});
+	});
+
 	var clearIgnored = $('ss-clear-ignored');
 	if (clearIgnored) {
 		clearIgnored.addEventListener('click', function (e) {

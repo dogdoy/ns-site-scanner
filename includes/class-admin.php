@@ -16,7 +16,7 @@ class Admin {
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( NS_SITE_SCANNER_FILE ), array( __CLASS__, 'action_link' ) );
 
-		foreach ( array( 'start', 'step', 'cancel', 'ignore', 'clear_ignored', 'quarantine', 'restore', 'delete', 'view', 'fix', 'undo_fix', 'dismiss_fix' ) as $action ) {
+		foreach ( array( 'start', 'step', 'cancel', 'ignore', 'clear_ignored', 'quarantine', 'restore', 'delete', 'view', 'fix', 'undo_fix', 'dismiss_fix', 'delete_folder', 'delete_plugin' ) as $action ) {
 			add_action( 'wp_ajax_ns_site_scanner_' . $action, array( __CLASS__, 'ajax_' . $action ) );
 		}
 	}
@@ -69,6 +69,7 @@ class Admin {
 		$open        = $wpdb->get_results( 'SELECT * FROM ' . Scanner::table() . " WHERE status = 'open' ORDER BY severity DESC, path ASC LIMIT 2000", ARRAY_A ); // phpcs:ignore
 		$quarantined = $wpdb->get_results( 'SELECT * FROM ' . Scanner::table() . " WHERE status = 'quarantined' ORDER BY id DESC", ARRAY_A ); // phpcs:ignore
 		$ignored     = count( (array) get_option( Scanner::IGNORE_OPTION, array() ) );
+		$unused      = Unused::find();
 		$sev_label   = array( 3 => 'สูง', 2 => 'กลาง', 1 => 'ต่ำ' );
 		$counts      = array( 3 => 0, 2 => 0, 1 => 0 );
 		foreach ( $open as $r ) {
@@ -108,6 +109,8 @@ class Admin {
 					<button type="button" class="ss-pill sev-1" data-filter="1">ต่ำ <b><?php echo (int) $counts[1]; ?></b></button>
 				</div>
 
+				<?php self::render_unused( $unused ); ?>
+
 				<?php if ( ! $open ) : ?>
 					<div class="ss-card ss-clean">
 						<span class="dashicons dashicons-yes-alt"></span>
@@ -118,7 +121,7 @@ class Admin {
 						<thead><tr><th class="ss-col-sev">ระดับ</th><th>ไฟล์และสิ่งที่พบ</th><th class="ss-col-meta">แก้ไขล่าสุด</th><th class="ss-col-act"></th></tr></thead>
 						<tbody>
 						<?php foreach ( $open as $r ) : ?>
-							<?php self::row( $r, $sev_label ); ?>
+							<?php self::row( $r, $sev_label, $unused ); ?>
 						<?php endforeach; ?>
 						</tbody>
 					</table>
@@ -189,7 +192,43 @@ class Admin {
 		<?php
 	}
 
-	private static function row( $r, $sev_label ) {
+	private static function render_unused( $unused ) {
+		if ( ! $unused['folders'] && ! $unused['inactive'] ) {
+			return;
+		}
+		$count = count( $unused['folders'] ) + count( $unused['inactive'] );
+		?>
+		<details class="ss-card ss-unused" <?php echo $unused['folders'] ? 'open' : ''; ?>>
+			<summary><strong>โค้ดที่ไม่ได้ใช้งาน</strong> <span class="ss-muted">(<?php echo (int) $count; ?> รายการ)</span> — ไฟล์ของปลั๊กอินที่ปิดไว้ยังเปิดผ่าน URL ได้ ถ้ามีช่องโหว่ก็ยังถูกโจมตีได้ ลบออกถ้าไม่ใช้แล้ว</summary>
+			<table class="widefat ss-table" id="ss-unused">
+				<tbody>
+				<?php foreach ( $unused['folders'] as $f ) : ?>
+					<tr data-unused="folder" data-key="<?php echo esc_attr( $f['name'] ); ?>">
+						<td>
+							<code class="ss-path"><?php echo esc_html( $f['path'] ); ?>/</code>
+							<div>โฟลเดอร์ปลั๊กอินที่ปิดไว้ — มี <?php echo (int) count( $f['plugins'] ); ?> ปลั๊กอิน: <span class="ss-muted"><?php echo esc_html( implode( ', ', array_slice( $f['plugins'], 0, 12 ) ) . ( count( $f['plugins'] ) > 12 ? ' …' : '' ) ); ?></span></div>
+						</td>
+						<td class="ss-col-meta"><?php echo esc_html( size_format( $f['size'], 1 ) ); ?><br><span class="ss-muted"><?php echo esc_html( number_format_i18n( $f['files'] ) ); ?> ไฟล์</span></td>
+						<td class="ss-col-act"><button type="button" class="button button-small ss-danger" data-unused-act="delete_folder">ลบโฟลเดอร์ (สำรองเป็น zip)</button></td>
+					</tr>
+				<?php endforeach; ?>
+				<?php foreach ( $unused['inactive'] as $p ) : ?>
+					<tr data-unused="plugin" data-key="<?php echo esc_attr( $p['file'] ); ?>">
+						<td>
+							<strong><?php echo esc_html( $p['name'] ); ?></strong> <span class="ss-muted"><?php echo esc_html( $p['version'] ); ?></span>
+							<div>ปลั๊กอินที่ติดตั้งไว้แต่ไม่ได้เปิดใช้ — <code><?php echo esc_html( $p['path'] ); ?></code></div>
+						</td>
+						<td class="ss-col-meta"></td>
+						<td class="ss-col-act"><button type="button" class="button button-small ss-danger" data-unused-act="delete_plugin">ลบปลั๊กอิน</button></td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		</details>
+		<?php
+	}
+
+	private static function row( $r, $sev_label, $unused ) {
 		$issues   = (array) json_decode( $r['issues'], true );
 		$sev      = (int) $r['severity'];
 		$codes    = wp_list_pluck( $issues, 'code' );
@@ -200,6 +239,11 @@ class Admin {
 			<td class="ss-col-sev"><span class="ss-badge sev-<?php echo (int) $sev; ?>"><?php echo esc_html( $sev_label[ $sev ] ); ?></span></td>
 			<td>
 				<code class="ss-path"><?php echo esc_html( $r['path'] ); ?></code>
+				<?php $note = Unused::note_for( $r['path'], $unused ); ?>
+				<?php if ( $note ) : ?>
+					<span class="ss-unused-tag" title="<?php echo esc_attr( $note ); ?>">ไม่ได้ใช้งาน</span>
+					<div class="ss-unused-note"><?php echo esc_html( $note ); ?></div>
+				<?php endif; ?>
 				<ul class="ss-issues">
 					<?php foreach ( $issues as $i ) : ?>
 						<li class="sev-<?php echo (int) $i['sev']; ?>">
@@ -260,7 +304,7 @@ class Admin {
 
 	private static function respond( $result ) {
 		if ( is_wp_error( $result ) ) {
-			wp_send_json_error( array( 'message' => $result->get_error_message() ) );
+			wp_send_json_error( array( 'message' => $result->get_error_message(), 'code' => $result->get_error_code() ) );
 		}
 		wp_send_json_success( true === $result ? array() : $result );
 	}
@@ -343,6 +387,18 @@ class Admin {
 	public static function ajax_dismiss_fix() {
 		self::guard();
 		self::respond( Fixer::dismiss( self::fix_id() ) );
+	}
+
+	public static function ajax_delete_folder() {
+		self::guard();
+		$name = isset( $_POST['key'] ) ? sanitize_text_field( wp_unslash( $_POST['key'] ) ) : ''; // phpcs:ignore
+		self::respond( Unused::delete_folder( $name, empty( $_POST['nobackup'] ) ) ); // phpcs:ignore
+	}
+
+	public static function ajax_delete_plugin() {
+		self::guard();
+		$file = isset( $_POST['key'] ) ? sanitize_text_field( wp_unslash( $_POST['key'] ) ) : ''; // phpcs:ignore
+		self::respond( Unused::delete_plugin( $file ) );
 	}
 
 	public static function ajax_view() {
