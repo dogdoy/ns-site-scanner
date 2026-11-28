@@ -1,10 +1,10 @@
 === Site Scanner ===
 Contributors: dogdoy
 Tags: security, malware, scanner, integrity
-Requires at least: 6.0
+Requires at least: 4.1
 Tested up to: 6.9
-Requires PHP: 7.4
-Stable tag: 1.0.0
+Requires PHP: 5.6
+Stable tag: 1.0.1
 License: GPLv2 or later
 
 สแกนไฟล์ WordPress หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข
@@ -20,6 +20,9 @@ License: GPLv2 or later
 เมนูอยู่ที่ Tools → Site Scanner
 
 == Changelog ==
+
+= 1.0.1 =
+* รองรับ PHP 5.6+ และ WordPress 4.1+
 
 = 1.0.0 =
 * เวอร์ชันแรก

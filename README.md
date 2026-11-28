@@ -2,6 +2,8 @@
 
 ปลั๊กอิน WordPress สำหรับสแกนไฟล์ในเว็บ หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข เมนูอยู่ที่ **Tools → Site Scanner**
 
+รองรับ **PHP 5.6+** และ **WordPress 4.1+** (ทดสอบกับ PHP 5.6 + WP 4.1, 4.9 และ PHP 8.3 + WP 7.1)
+
 ## ตรวจอะไรบ้าง
 
 | การตรวจ | รายละเอียด |
@@ -38,3 +40,5 @@
 
 1. แก้ `Version:` ในหัวไฟล์ `site-scanner.php` และ `SITE_SCANNER_VERSION` ให้ตรงกัน (และ `Stable tag` ใน readme.txt)
 2. push ขึ้น `main` แล้ว GitHub Actions จะสร้าง release `v<version>` พร้อม `site-scanner-<version>.zip` ให้เอง
+
+ก่อนสร้าง release, workflow จะตรวจด้วย PHPCompatibility ว่าโค้ดยังรันบน PHP 5.6 ได้ ถ้าใช้ syntax ใหม่กว่า (เช่น `??`, type hints, arrow functions) release จะไม่ถูกสร้าง เพราะ WordPress เก่ากว่า 5.2 ไม่เช็ก `Requires PHP` ก่อนอัปเดต และเว็บอาจพังทันที

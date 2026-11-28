@@ -90,7 +90,7 @@ class Admin {
 				</div>
 				<?php if ( $last ) : ?>
 					<p class="ss-last" id="ss-last">
-						สแกนล่าสุด <?php echo esc_html( wp_date( 'j M Y H:i', $last['time'] ) ); ?>
+						สแกนล่าสุด <?php echo esc_html( self::date( 'j M Y H:i', $last['time'] ) ); ?>
 						· ตรวจ <?php echo esc_html( number_format_i18n( $last['files'] ) ); ?> ไฟล์
 						· ใช้เวลา <?php echo esc_html( self::duration( $last['duration'] ) ); ?>
 					</p>
@@ -137,7 +137,7 @@ class Admin {
 					<?php
 					$reg = (array) get_option( Quarantine::OPTION, array() );
 					foreach ( $quarantined as $r ) :
-						$when = isset( $reg[ $r['path'] ]['time'] ) ? wp_date( 'j M Y H:i', $reg[ $r['path'] ]['time'] ) : '';
+						$when = isset( $reg[ $r['path'] ]['time'] ) ? self::date( 'j M Y H:i', $reg[ $r['path'] ]['time'] ) : '';
 						?>
 						<tr data-id="<?php echo (int) $r['id']; ?>">
 							<td><code class="ss-path"><?php echo esc_html( $r['path'] ); ?></code></td>
@@ -194,7 +194,7 @@ class Admin {
 				</ul>
 			</td>
 			<td class="ss-col-meta">
-				<?php echo esc_html( wp_date( 'j M Y H:i', (int) $r['mtime'] ) ); ?><br>
+				<?php echo esc_html( self::date( 'j M Y H:i', (int) $r['mtime'] ) ); ?><br>
 				<span class="ss-muted"><?php echo esc_html( size_format( (int) $r['size'], 1 ) ); ?></span>
 			</td>
 			<td class="ss-col-act">
@@ -204,6 +204,14 @@ class Admin {
 			</td>
 		</tr>
 		<?php
+	}
+
+	/** Local date; wp_date() only exists in WP 5.3+. */
+	public static function date( $format, $ts ) {
+		if ( function_exists( 'wp_date' ) ) {
+			return wp_date( $format, $ts );
+		}
+		return date_i18n( $format, $ts + (int) round( (float) get_option( 'gmt_offset' ) * HOUR_IN_SECONDS ) );
 	}
 
 	private static function duration( $sec ) {

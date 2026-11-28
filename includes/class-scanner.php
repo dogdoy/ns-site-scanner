@@ -310,7 +310,7 @@ class Scanner {
 			if ( ! empty( $data['UpdateURI'] ) && ! preg_match( '#^(https?://)?(w|wordpress)\.org/#i', $data['UpdateURI'] ) ) {
 				continue;
 			}
-			$version = trim( (string) ( $data['Version'] ?? '' ) );
+			$version = trim( ( isset( $data['Version'] ) ? (string) $data['Version'] : '' ) );
 			if ( '' === $version ) {
 				continue;
 			}
@@ -646,13 +646,13 @@ class Scanner {
 		foreach ( self::php_signatures() as $sig ) {
 			if ( preg_match( $sig[1], $content, $m, PREG_OFFSET_CAPTURE ) ) {
 				$off      = $m[0][1];
-				$issues[] = self::issue( $sig[0], $sig[2], $sig[3], substr_count( $content, "\n", 0, $off ) + 1, self::snippet( $content, $off ) );
+				$issues[] = self::issue( $sig[0], $sig[2], $sig[3], self::line_at( $content, $off ), self::snippet( $content, $off ) );
 			}
 		}
 		// Whole payload squeezed into one huge line.
 		if ( preg_match( '/^[^\n]{20000,}+/m', $content, $m, PREG_OFFSET_CAPTURE ) && substr_count( $m[0][0], ' ' ) < strlen( $m[0][0] ) / 50 ) {
 			$off      = $m[0][1];
-			$issues[] = self::issue( 'long_line', self::SEV_LOW, 'บรรทัดยาวผิดปกติแทบไม่มีช่องว่าง (โค้ดอาจถูกบีบ/ซ่อน)', substr_count( $content, "\n", 0, $off ) + 1, self::snippet( $content, $off ) );
+			$issues[] = self::issue( 'long_line', self::SEV_LOW, 'บรรทัดยาวผิดปกติแทบไม่มีช่องว่าง (โค้ดอาจถูกบีบ/ซ่อน)', self::line_at( $content, $off ), self::snippet( $content, $off ) );
 		}
 		return $issues;
 	}
@@ -670,7 +670,7 @@ class Scanner {
 		foreach ( $sigs as $sig ) {
 			if ( preg_match( $sig[1], $content, $m, PREG_OFFSET_CAPTURE ) ) {
 				$off      = $m[0][1];
-				$issues[] = self::issue( $sig[0], $sig[2], $sig[3], substr_count( $content, "\n", 0, $off ) + 1, self::snippet( $content, $off ) );
+				$issues[] = self::issue( $sig[0], $sig[2], $sig[3], self::line_at( $content, $off ), self::snippet( $content, $off ) );
 			}
 		}
 		return $issues;
@@ -681,7 +681,7 @@ class Scanner {
 			return array();
 		}
 		if ( preg_match( '/<\?php|\beval\s*\(|base64_decode\s*\(|\$_(?:POST|GET|REQUEST|COOKIE)/i', $content, $m, PREG_OFFSET_CAPTURE ) ) {
-			return array( self::issue( 'ico_code', self::SEV_HIGH, 'ไฟล์ .ico มีโค้ด PHP ซ่อนอยู่', substr_count( $content, "\n", 0, $m[0][1] ) + 1, self::snippet( $content, $m[0][1] ) ) );
+			return array( self::issue( 'ico_code', self::SEV_HIGH, 'ไฟล์ .ico มีโค้ด PHP ซ่อนอยู่', self::line_at( $content, $m[0][1] ), self::snippet( $content, $m[0][1] ) ) );
 		}
 		// Real icons start with 00 00 01 00; many sites use PNG renamed to .ico, which is fine.
 		$magic = substr( $content, 0, 4 );
@@ -689,6 +689,11 @@ class Scanner {
 			return array( self::issue( 'ico_fake', self::SEV_MED, 'ไฟล์ .ico ไม่ใช่ไฟล์รูปจริง' ) );
 		}
 		return array();
+	}
+
+	/** 1-based line number of a byte offset. */
+	private static function line_at( $content, $offset ) {
+		return $offset > 0 ? substr_count( substr( $content, 0, $offset ), "\n" ) + 1 : 1;
 	}
 
 	/** One-line excerpt around a match. */

@@ -36,6 +36,17 @@ jobs:
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Old sites (PHP 5.6 / WP < 5.2) don't check "Requires PHP" before updating,
+      # so a release with newer syntax would crash them. Refuse to publish one.
+      - name: Check PHP 5.6 compatibility
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          mkdir -p /tmp/phpcs && cd /tmp/phpcs
+          composer config --no-interaction allow-plugins.dealerdirect/phpcodesniffer-composer-installer true 2>/dev/null || echo '{"config":{"allow-plugins":{"dealerdirect/phpcodesniffer-composer-installer":true}}}' > composer.json
+          composer require -q --no-interaction phpcompatibility/phpcompatibility-wp:"*" dealerdirect/phpcodesniffer-composer-installer
+          vendor/bin/phpcs -p --standard=PHPCompatibilityWP --runtime-set testVersion 5.6- --extensions=php "$GITHUB_WORKSPACE"
+          for f in $(find "$GITHUB_WORKSPACE" -name '*.php' -not -path '*/.git/*'); do php -l "$f" >/dev/null || exit 1; done
+
       - name: Build zip
         if: steps.check.outputs.exists == 'false'
         run: |

@@ -3,9 +3,9 @@
  * Plugin Name:       Site Scanner
  * Plugin URI:        https://github.com/dogdoy/site-scanner
  * Description:       สแกนไฟล์ WordPress หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข — เทียบ checksum ของ core/plugin จาก wordpress.org ตรวจ pattern โค้ดอันตราย และกักไฟล์ที่น่าสงสัยได้
- * Version:           1.0.0
- * Requires at least: 6.0
- * Requires PHP:      7.4
+ * Version:           1.0.1
+ * Requires at least: 4.1
+ * Requires PHP:      5.6
  * Author:            นพ
  * License:           GPL-2.0-or-later
  * Text Domain:       site-scanner
@@ -14,7 +14,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'SITE_SCANNER_VERSION', '1.0.0' );
+define( 'SITE_SCANNER_VERSION', '1.0.1' );
 define( 'SITE_SCANNER_FILE', __FILE__ );
 define( 'SITE_SCANNER_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SITE_SCANNER_URL', plugin_dir_url( __FILE__ ) );

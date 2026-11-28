@@ -76,8 +76,8 @@ class Updater {
 		$json    = json_decode( wp_remote_retrieve_body( $res ), true );
 		$version = isset( $json['tag_name'] ) ? ltrim( (string) $json['tag_name'], 'vV' ) : '';
 		$package = '';
-		foreach ( (array) ( $json['assets'] ?? array() ) as $asset ) {
-			if ( preg_match( '/^' . preg_quote( self::SLUG, '/' ) . '-[\d.]+.*\.zip$/', (string) ( $asset['name'] ?? '' ) ) ) {
+		foreach ( ( isset( $json['assets'] ) ? (array) $json['assets'] : array() ) as $asset ) {
+			if ( preg_match( '/^' . preg_quote( self::SLUG, '/' ) . '-[\d.]+.*\.zip$/', ( isset( $asset['name'] ) ? (string) $asset['name'] : '' ) ) ) {
 				$package = (string) $asset['browser_download_url'];
 				break;
 			}
@@ -88,9 +88,9 @@ class Updater {
 		return array(
 			'version'   => $version,
 			'package'   => $package,
-			'url'       => (string) ( $json['html_url'] ?? '' ),
-			'notes'     => (string) ( $json['body'] ?? '' ),
-			'published' => (string) ( $json['published_at'] ?? '' ),
+			'url'       => ( isset( $json['html_url'] ) ? (string) $json['html_url'] : '' ),
+			'notes'     => ( isset( $json['body'] ) ? (string) $json['body'] : '' ),
+			'published' => ( isset( $json['published_at'] ) ? (string) $json['published_at'] : '' ),
 		);
 	}
 
@@ -134,13 +134,21 @@ class Updater {
 			'url'          => 'https://github.com/' . self::REPO,
 			'package'      => $release['package'],
 			'tested'       => get_bloginfo( 'version' ),
-			'requires_php' => '7.4',
+			'requires_php' => '5.6',
 		);
 	}
 
 	public static function inject_update( $transient ) {
-		if ( ! is_object( $transient ) || empty( $transient->checked ) ) {
+		// Don't require ->checked: before WP 4.4ish core only fills it when nothing changed,
+		// so a fresh check would never show our update on old sites.
+		if ( ! is_object( $transient ) ) {
 			return $transient;
+		}
+		if ( ! isset( $transient->response ) || ! is_array( $transient->response ) ) {
+			$transient->response = array();
+		}
+		if ( ! isset( $transient->no_update ) || ! is_array( $transient->no_update ) ) {
+			$transient->no_update = array();
 		}
 		$release = self::release_or_current();
 		$item    = (object) array(
@@ -151,8 +159,8 @@ class Updater {
 			'url'          => 'https://github.com/' . self::REPO,
 			'package'      => $release['package'],
 			'tested'       => get_bloginfo( 'version' ),
-			'requires'     => '6.0',
-			'requires_php' => '7.4',
+			'requires'     => '4.1',
+			'requires_php' => '5.6',
 			'icons'        => array(),
 		);
 		if ( version_compare( $release['version'], SITE_SCANNER_VERSION, '>' ) ) {
@@ -185,8 +193,8 @@ class Updater {
 			'author'        => 'นพ',
 			'homepage'      => 'https://github.com/' . self::REPO,
 			'download_link' => $release['package'],
-			'requires'      => '6.0',
-			'requires_php'  => '7.4',
+			'requires'      => '4.1',
+			'requires_php'  => '5.6',
 			'tested'        => get_bloginfo( 'version' ),
 			'last_updated'  => $release['published'],
 			'sections'      => array(
@@ -213,7 +221,7 @@ class Updater {
 	}
 
 	public static function clear_cache( $upgrader, $options ) {
-		if ( ( $options['type'] ?? '' ) === 'plugin' ) {
+		if ( isset( $options['type'] ) && 'plugin' === $options['type'] ) {
 			delete_site_transient( self::CACHE_KEY );
 		}
 	}
