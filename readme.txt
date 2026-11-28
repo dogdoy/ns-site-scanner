@@ -1,10 +1,10 @@
-=== Site Scanner ===
+=== NS Site Scanner ===
 Contributors: dogdoy
 Tags: security, malware, scanner, integrity
 Requires at least: 4.1
 Tested up to: 6.9
 Requires PHP: 5.6
-Stable tag: 1.0.3
+Stable tag: 1.1.0
 License: GPLv2 or later
 
 สแกนไฟล์ WordPress หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข
@@ -17,9 +17,12 @@ License: GPLv2 or later
 * หาไฟล์ PHP ใน uploads, ไฟล์ .ico ที่ซ่อนโค้ด, .htaccess / .user.ini ที่น่าสงสัย
 * กักไฟล์ (quarantine) คืนไฟล์ หรือลบถาวร และตั้งไฟล์ที่ไม่ต้องการให้แจ้งได้
 
-เมนูอยู่ที่ Tools → Site Scanner
+เมนูอยู่ที่ Tools → NS Site Scanner
 
 == Changelog ==
+
+= 1.1.0 =
+* เปลี่ยนชื่อเป็น NS Site Scanner (โฟลเดอร์ ns-site-scanner) — เว็บที่ติดตั้ง Site Scanner 1.0.x ต้องลบตัวเก่าแล้วติดตั้งใหม่ 1 ครั้ง
 
 = 1.0.3 =
 * กด "ตรวจสอบอัปเดต" แล้วแสดงผล: มีเวอร์ชันใหม่ / ล่าสุดแล้ว / เชื่อมต่อ GitHub ไม่ได้ พร้อมสาเหตุ

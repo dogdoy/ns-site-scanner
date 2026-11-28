@@ -1,12 +1,12 @@
 # Builds an installable zip and publishes a GitHub Release whenever the
-# "Version:" header in site-scanner.php changes to a version without a release.
+# "Version:" header in ns-site-scanner.php changes to a version without a release.
 name: Release
 
 on:
   push:
     branches: [main]
     paths:
-      - site-scanner.php
+      - ns-site-scanner.php
       - .github/workflows/release.yml
   workflow_dispatch:
 
@@ -22,7 +22,7 @@ jobs:
       - name: Read plugin version
         id: v
         run: |
-          VERSION=$(grep -m1 -oP '^\s*\*\s*Version:\s*\K[0-9][0-9A-Za-z.\-]*' site-scanner.php)
+          VERSION=$(grep -m1 -oP '^\s*\*\s*Version:\s*\K[0-9][0-9A-Za-z.\-]*' ns-site-scanner.php)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Check for existing release
@@ -50,9 +50,9 @@ jobs:
       - name: Build zip
         if: steps.check.outputs.exists == 'false'
         run: |
-          mkdir -p build/site-scanner
-          cp -r site-scanner.php uninstall.php readme.txt includes assets build/site-scanner/
-          cd build && zip -rq "../site-scanner-${{ steps.v.outputs.version }}.zip" site-scanner
+          mkdir -p build/ns-site-scanner
+          cp -r ns-site-scanner.php uninstall.php readme.txt includes assets build/ns-site-scanner/
+          cd build && zip -rq "../ns-site-scanner-${{ steps.v.outputs.version }}.zip" ns-site-scanner
 
       - name: Publish release
         if: steps.check.outputs.exists == 'false'
@@ -60,8 +60,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.v.outputs.version }}
         run: |
-          gh release create "v$VERSION" "site-scanner-$VERSION.zip" \
+          gh release create "v$VERSION" "ns-site-scanner-$VERSION.zip" \
             --target "$GITHUB_SHA" \
-            --title "Site Scanner v$VERSION" \
-            --notes "**ติดตั้ง:** ดาวน์โหลด \`site-scanner-$VERSION.zip\` ด้านล่าง → WordPress: Plugins → Add New → Upload Plugin" \
+            --title "NS Site Scanner v$VERSION" \
+            --notes "**ติดตั้ง:** ดาวน์โหลด \`ns-site-scanner-$VERSION.zip\` ด้านล่าง → WordPress: Plugins → Add New → Upload Plugin" \
             --generate-notes

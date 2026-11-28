@@ -9,16 +9,16 @@
  *   4. done
  */
 
-namespace SiteScanner;
+namespace NSSiteScanner;
 
 defined( 'ABSPATH' ) || exit;
 
 class Scanner {
 
 	const DB_VERSION     = '1';
-	const JOB_OPTION     = 'site_scanner_job';
-	const LAST_OPTION    = 'site_scanner_last';
-	const IGNORE_OPTION  = 'site_scanner_ignored';
+	const JOB_OPTION     = 'ns_site_scanner_job';
+	const LAST_OPTION    = 'ns_site_scanner_last';
+	const IGNORE_OPTION  = 'ns_site_scanner_ignored';
 	const MAX_READ_BYTES = 5242880; // 5 MB.
 
 	const SEV_HIGH = 3;
@@ -34,7 +34,7 @@ class Scanner {
 
 	public static function table() {
 		global $wpdb;
-		return $wpdb->base_prefix . 'site_scanner_results';
+		return $wpdb->base_prefix . 'ns_site_scanner_results';
 	}
 
 	public static function install() {
@@ -58,11 +58,11 @@ class Scanner {
 				KEY status (status)
 			) {$charset};"
 		);
-		update_site_option( 'site_scanner_db', self::DB_VERSION );
+		update_site_option( 'ns_site_scanner_db', self::DB_VERSION );
 	}
 
 	public static function maybe_upgrade() {
-		if ( get_site_option( 'site_scanner_db' ) !== self::DB_VERSION ) {
+		if ( get_site_option( 'ns_site_scanner_db' ) !== self::DB_VERSION ) {
 			self::install();
 		}
 	}
@@ -97,7 +97,7 @@ class Scanner {
 
 	/** Private working dir for job files. */
 	public static function work_dir() {
-		$dir = self::uploads_dir() . '/site-scanner';
+		$dir = self::uploads_dir() . '/ns-site-scanner';
 		if ( ! is_dir( $dir ) ) {
 			wp_mkdir_p( $dir );
 		}
@@ -122,9 +122,9 @@ class Scanner {
 		$content = self::norm( WP_CONTENT_DIR );
 		return array_filter(
 			array(
-				self::uploads_dir() . '/site-scanner',
+				self::uploads_dir() . '/ns-site-scanner',
 				Quarantine::dir(),
-				self::norm( SITE_SCANNER_DIR ),
+				self::norm( NS_SITE_SCANNER_DIR ),
 				$content . '/cache',
 				$content . '/upgrade',
 				$content . '/upgrade-temp-backup',
@@ -221,7 +221,7 @@ class Scanner {
 	public static function step() {
 		$job = self::job();
 		if ( ! $job ) {
-			return new \WP_Error( 'site_scanner_no_job', 'ไม่มีการสแกนที่กำลังทำอยู่' );
+			return new \WP_Error( 'ns_site_scanner_no_job', 'ไม่มีการสแกนที่กำลังทำอยู่' );
 		}
 		$deadline = microtime( true ) + self::budget();
 
@@ -776,7 +776,7 @@ class Scanner {
 		global $wpdb;
 		$row = self::get_row( $id );
 		if ( ! $row ) {
-			return new \WP_Error( 'site_scanner_not_found', 'ไม่พบรายการนี้' );
+			return new \WP_Error( 'ns_site_scanner_not_found', 'ไม่พบรายการนี้' );
 		}
 		$ignored                 = (array) get_option( self::IGNORE_OPTION, array() );
 		$ignored[ $row['path'] ] = $row['md5'];
@@ -793,14 +793,14 @@ class Scanner {
 	public static function view( $id ) {
 		$row = self::get_row( $id );
 		if ( ! $row ) {
-			return new \WP_Error( 'site_scanner_not_found', 'ไม่พบรายการนี้' );
+			return new \WP_Error( 'ns_site_scanner_not_found', 'ไม่พบรายการนี้' );
 		}
 		$abs = 'quarantined' === $row['status'] ? Quarantine::stored_path( $row['path'] ) : self::abs( $row['path'] );
 		if ( ! $abs || ! is_file( $abs ) ) {
-			return new \WP_Error( 'site_scanner_missing', 'ไม่พบไฟล์นี้แล้ว' );
+			return new \WP_Error( 'ns_site_scanner_missing', 'ไม่พบไฟล์นี้แล้ว' );
 		}
 		if ( filesize( $abs ) > self::MAX_READ_BYTES ) {
-			return new \WP_Error( 'site_scanner_big', 'ไฟล์ใหญ่เกินกว่าจะแสดง' );
+			return new \WP_Error( 'ns_site_scanner_big', 'ไฟล์ใหญ่เกินกว่าจะแสดง' );
 		}
 		$issues = json_decode( $row['issues'], true );
 		$marks  = array_values( array_filter( array_map( 'intval', wp_list_pluck( (array) $issues, 'line' ) ) ) );

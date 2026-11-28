@@ -2,18 +2,18 @@
 /**
  * Updates from GitHub Releases, through WordPress' normal update screen.
  * Reads the latest release of dogdoy/site-scanner (public repo, no token) and offers its
- * attached zip (site-scanner-x.y.z.zip) as the update package.
+ * attached zip (ns-site-scanner-x.y.z.zip) as the update package.
  */
 
-namespace SiteScanner;
+namespace NSSiteScanner;
 
 defined( 'ABSPATH' ) || exit;
 
 class Updater {
 
 	const REPO      = 'dogdoy/site-scanner';
-	const SLUG      = 'site-scanner';
-	const CACHE_KEY = 'site_scanner_gh_release';
+	const SLUG      = 'ns-site-scanner';
+	const CACHE_KEY = 'ns_site_scanner_gh_release';
 	const CACHE_TTL = 6 * HOUR_IN_SECONDS;
 
 	/** Why the last GitHub lookup failed, per method ('api', 'redirect'). */
@@ -35,16 +35,16 @@ class Updater {
 	/** After install / manual zip upload: force a fresh core check so the auto-update link appears now. */
 	public static function after_version_change() {
 		$opt = self::SLUG . '_updater_seen';
-		if ( get_site_option( $opt ) === SITE_SCANNER_VERSION ) {
+		if ( get_site_option( $opt ) === NS_SITE_SCANNER_VERSION ) {
 			return;
 		}
-		update_site_option( $opt, SITE_SCANNER_VERSION );
+		update_site_option( $opt, NS_SITE_SCANNER_VERSION );
 		delete_site_transient( self::CACHE_KEY );
 		delete_site_transient( 'update_plugins' );
 	}
 
 	private static function basename() {
-		return plugin_basename( SITE_SCANNER_FILE );
+		return plugin_basename( NS_SITE_SCANNER_FILE );
 	}
 
 	/** @return array|null ['version','package','url','notes','published'] */
@@ -140,7 +140,7 @@ class Updater {
 	/** When GitHub can't be reached, report the installed version (keeps the auto-update link). */
 	private static function release_or_current() {
 		$release = self::latest();
-		return $release ? $release : array( 'version' => SITE_SCANNER_VERSION, 'package' => '' );
+		return $release ? $release : array( 'version' => NS_SITE_SCANNER_VERSION, 'package' => '' );
 	}
 
 	public static function update_uri_filter( $update, $plugin_data ) {
@@ -184,7 +184,7 @@ class Updater {
 			'requires_php' => '5.6',
 			'icons'        => array(),
 		);
-		if ( version_compare( $release['version'], SITE_SCANNER_VERSION, '>' ) ) {
+		if ( version_compare( $release['version'], NS_SITE_SCANNER_VERSION, '>' ) ) {
 			$transient->response[ self::basename() ] = $item;
 			unset( $transient->no_update[ self::basename() ] );
 		} else {
@@ -208,7 +208,7 @@ class Updater {
 		$notes = preg_replace( '/`([^`]+)`/', '<code>$1</code>', $notes );
 		$notes = nl2br( $notes );
 		return (object) array(
-			'name'          => 'Site Scanner',
+			'name'          => 'NS Site Scanner',
 			'slug'          => self::SLUG,
 			'version'       => $release['version'],
 			'author'        => 'นพ',
@@ -238,7 +238,7 @@ class Updater {
 		if ( $wp_filesystem && $wp_filesystem->move( $source, $wanted, true ) ) {
 			return $wanted;
 		}
-		return new \WP_Error( 'site_scanner_update_folder', 'ย้ายโฟลเดอร์อัปเดตไม่สำเร็จ' );
+		return new \WP_Error( 'ns_site_scanner_update_folder', 'ย้ายโฟลเดอร์อัปเดตไม่สำเร็จ' );
 	}
 
 	public static function clear_cache( $upgrader, $options ) {
@@ -251,7 +251,7 @@ class Updater {
 		if ( self::basename() !== $file || ! current_user_can( 'update_plugins' ) ) {
 			return $links;
 		}
-		$url     = wp_nonce_url( admin_url( 'plugins.php?site_scanner_check_update=1' ), 'site_scanner_check_update' );
+		$url     = wp_nonce_url( admin_url( 'plugins.php?ns_site_scanner_check_update=1' ), 'ns_site_scanner_check_update' );
 		$links[] = '<a href="' . esc_url( $url ) . '">ตรวจสอบอัปเดต</a>';
 		return $links;
 	}
@@ -270,14 +270,14 @@ class Updater {
 		if ( ! current_user_can( 'update_plugins' ) ) {
 			return;
 		}
-		$key    = 'site_scanner_check_result_' . get_current_user_id();
+		$key    = 'ns_site_scanner_check_result_' . get_current_user_id();
 		$result = get_site_transient( $key );
 		if ( ! is_array( $result ) ) {
 			return;
 		}
 		delete_site_transient( $key );
 
-		$name     = '<strong>Site Scanner</strong>';
+		$name     = '<strong>NS Site Scanner</strong>';
 		$releases = 'https://github.com/' . self::REPO . '/releases';
 
 		if ( '' === $result['latest'] ) {
@@ -312,10 +312,10 @@ class Updater {
 
 	/** "ตรวจสอบอัปเดต" link: skip the 6-hour cache and the 12-hour core check. */
 	public static function manual_check() {
-		if ( empty( $_GET['site_scanner_check_update'] ) || ! current_user_can( 'update_plugins' ) ) {
+		if ( empty( $_GET['ns_site_scanner_check_update'] ) || ! current_user_can( 'update_plugins' ) ) {
 			return;
 		}
-		check_admin_referer( 'site_scanner_check_update' );
+		check_admin_referer( 'ns_site_scanner_check_update' );
 		delete_site_transient( self::CACHE_KEY );
 		self::$errors = array();
 		$release      = self::latest( true );
@@ -323,11 +323,11 @@ class Updater {
 		wp_update_plugins();
 
 		set_site_transient(
-			'site_scanner_check_result_' . get_current_user_id(),
+			'ns_site_scanner_check_result_' . get_current_user_id(),
 			array(
 				'latest'    => $release ? $release['version'] : '',
 				'url'       => $release ? $release['url'] : '',
-				'installed' => SITE_SCANNER_VERSION,
+				'installed' => NS_SITE_SCANNER_VERSION,
 				'errors'    => self::$errors,
 				'blocked'   => self::http_blocked(),
 			),

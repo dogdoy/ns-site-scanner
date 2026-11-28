@@ -1,13 +1,13 @@
 (function () {
 	'use strict';
 
-	var cfg = window.SiteScanner || {};
+	var cfg = window.NSSiteScanner || {};
 	var $ = function (id) { return document.getElementById(id); };
 	var stopped = false;
 
 	function post(action, data) {
 		var body = new FormData();
-		body.append('action', 'site_scanner_' + action);
+		body.append('action', 'ns_site_scanner_' + action);
 		body.append('nonce', cfg.nonce);
 		Object.keys(data || {}).forEach(function (k) { body.append(k, data[k]); });
 		return fetch(cfg.ajax, { method: 'POST', body: body, credentials: 'same-origin' })

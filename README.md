@@ -1,6 +1,6 @@
-# Site Scanner
+# NS Site Scanner
 
-ปลั๊กอิน WordPress สำหรับสแกนไฟล์ในเว็บ หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข เมนูอยู่ที่ **Tools → Site Scanner**
+ปลั๊กอิน WordPress สำหรับสแกนไฟล์ในเว็บ หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข เมนูอยู่ที่ **Tools → NS Site Scanner**
 
 รองรับ **PHP 5.6+** และ **WordPress 4.1+** (ทดสอบกับ PHP 5.6 + WP 4.1, 4.9 และ PHP 8.3 + WP 7.1)
 
@@ -24,7 +24,7 @@
 
 ## กักไฟล์
 
-ไฟล์ที่กักจะถูกย้ายไปที่ `wp-content/site-scanner-quarantine/` และเปลี่ยนชื่อเป็น `.quarantined` จึงรันไม่ได้ กด **คืนไฟล์** หรือ **ลบถาวร** ได้ภายหลัง ส่วน `wp-config.php` จะไม่ถูกกัก
+ไฟล์ที่กักจะถูกย้ายไปที่ `wp-content/ns-site-scanner-quarantine/` และเปลี่ยนชื่อเป็น `.quarantined` จึงรันไม่ได้ กด **คืนไฟล์** หรือ **ลบถาวร** ได้ภายหลัง ส่วน `wp-config.php` จะไม่ถูกกัก
 
 ## ข้อจำกัด
 
@@ -32,13 +32,17 @@
 - ปลั๊กอินนี้ไม่ตรวจโฟลเดอร์ของตัวเอง (เพราะ pattern ในโค้ดจะ match ตัวเอง)
 - ยังไม่สแกนฐานข้อมูล (แผน v2)
 
+## ย้ายจาก Site Scanner 1.0.x
+
+ตั้งแต่ 1.1.0 ปลั๊กอินเปลี่ยนชื่อเป็น **NS Site Scanner** และใช้โฟลเดอร์ `ns-site-scanner` เว็บที่ติดตั้งเวอร์ชัน 1.0.x (โฟลเดอร์ `site-scanner`) จะอัปเดตผ่านหน้า Plugins ไม่ได้ ให้ Deactivate → Delete ตัวเก่า แล้วติดตั้ง `ns-site-scanner-x.y.z.zip` ใหม่ ผลสแกนเดิมจะหายไป ส่วนไฟล์ที่เคยกักไว้ยังอยู่ใน `wp-content/site-scanner-quarantine/`
+
 ## อัปเดต
 
 ปลั๊กอินอัปเดตผ่านหน้า Plugins ของ WordPress เหมือนปลั๊กอินทั่วไป (update now / เปิด auto-updates ได้) โดยดึงจาก GitHub Releases ของ repo นี้ และกด **ตรวจสอบอัปเดต** ใต้ชื่อปลั๊กอินเพื่อเช็กทันทีได้
 
 วิธีออกเวอร์ชันใหม่:
 
-1. แก้ `Version:` ในหัวไฟล์ `site-scanner.php` และ `SITE_SCANNER_VERSION` ให้ตรงกัน (และ `Stable tag` ใน readme.txt)
-2. push ขึ้น `main` แล้ว GitHub Actions จะสร้าง release `v<version>` พร้อม `site-scanner-<version>.zip` ให้เอง
+1. แก้ `Version:` ในหัวไฟล์ `ns-site-scanner.php` และ `NS_SITE_SCANNER_VERSION` ให้ตรงกัน (และ `Stable tag` ใน readme.txt)
+2. push ขึ้น `main` แล้ว GitHub Actions จะสร้าง release `v<version>` พร้อม `ns-site-scanner-<version>.zip` ให้เอง
 
 ก่อนสร้าง release, workflow จะตรวจด้วย PHPCompatibility ว่าโค้ดยังรันบน PHP 5.6 ได้ ถ้าใช้ syntax ใหม่กว่า (เช่น `??`, type hints, arrow functions) release จะไม่ถูกสร้าง เพราะ WordPress เก่ากว่า 5.2 ไม่เช็ก `Requires PHP` ก่อนอัปเดต และเว็บอาจพังทันที

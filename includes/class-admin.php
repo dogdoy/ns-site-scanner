@@ -1,23 +1,23 @@
 <?php
 /**
- * Admin screen (Tools → Site Scanner) and AJAX endpoints.
+ * Admin screen (Tools → NS Site Scanner) and AJAX endpoints.
  */
 
-namespace SiteScanner;
+namespace NSSiteScanner;
 
 defined( 'ABSPATH' ) || exit;
 
 class Admin {
 
-	const SLUG = 'site-scanner';
+	const SLUG = 'ns-site-scanner';
 
 	public static function init() {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
-		add_filter( 'plugin_action_links_' . plugin_basename( SITE_SCANNER_FILE ), array( __CLASS__, 'action_link' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( NS_SITE_SCANNER_FILE ), array( __CLASS__, 'action_link' ) );
 
 		foreach ( array( 'start', 'step', 'cancel', 'ignore', 'clear_ignored', 'quarantine', 'restore', 'delete', 'view' ) as $action ) {
-			add_action( 'wp_ajax_site_scanner_' . $action, array( __CLASS__, 'ajax_' . $action ) );
+			add_action( 'wp_ajax_ns_site_scanner_' . $action, array( __CLASS__, 'ajax_' . $action ) );
 		}
 	}
 
@@ -29,7 +29,7 @@ class Admin {
 		if ( ! self::can() ) {
 			return;
 		}
-		add_management_page( 'Site Scanner', 'Site Scanner', 'manage_options', self::SLUG, array( __CLASS__, 'render' ) );
+		add_management_page( 'NS Site Scanner', 'NS Site Scanner', 'manage_options', self::SLUG, array( __CLASS__, 'render' ) );
 	}
 
 	public static function action_link( $links ) {
@@ -43,14 +43,14 @@ class Admin {
 		if ( 'tools_page_' . self::SLUG !== $hook ) {
 			return;
 		}
-		wp_enqueue_style( 'site-scanner', SITE_SCANNER_URL . 'assets/admin.css', array(), SITE_SCANNER_VERSION );
-		wp_enqueue_script( 'site-scanner', SITE_SCANNER_URL . 'assets/admin.js', array(), SITE_SCANNER_VERSION, true );
+		wp_enqueue_style( 'ns-site-scanner', NS_SITE_SCANNER_URL . 'assets/admin.css', array(), NS_SITE_SCANNER_VERSION );
+		wp_enqueue_script( 'ns-site-scanner', NS_SITE_SCANNER_URL . 'assets/admin.js', array(), NS_SITE_SCANNER_VERSION, true );
 		wp_localize_script(
-			'site-scanner',
-			'SiteScanner',
+			'ns-site-scanner',
+			'NSSiteScanner',
 			array(
 				'ajax'    => admin_url( 'admin-ajax.php' ),
-				'nonce'   => wp_create_nonce( 'site_scanner' ),
+				'nonce'   => wp_create_nonce( 'ns_site_scanner' ),
 				'running' => (bool) Scanner::job(),
 			)
 		);
@@ -76,7 +76,7 @@ class Admin {
 		}
 		?>
 		<div class="wrap ss-wrap">
-			<h1>Site Scanner <span class="ss-ver">v<?php echo esc_html( SITE_SCANNER_VERSION ); ?></span></h1>
+			<h1>NS Site Scanner <span class="ss-ver">v<?php echo esc_html( NS_SITE_SCANNER_VERSION ); ?></span></h1>
 			<p class="ss-lead">สแกนไฟล์ในเว็บหาโค้ดแปลกปลอม: เทียบไฟล์ WordPress core และปลั๊กอินจาก wordpress.org กับต้นฉบับ, ตรวจ pattern ของโค้ดอันตราย, หาไฟล์ PHP ใน uploads และตั้งค่า .htaccess ที่น่าสงสัย</p>
 
 			<div class="ss-card ss-run">
@@ -224,7 +224,7 @@ class Admin {
 	/* ------------------------------------------------------------------ */
 
 	private static function guard() {
-		if ( ! self::can() || ! check_ajax_referer( 'site_scanner', 'nonce', false ) ) {
+		if ( ! self::can() || ! check_ajax_referer( 'ns_site_scanner', 'nonce', false ) ) {
 			wp_send_json_error( array( 'message' => 'ไม่มีสิทธิ์ หรือหน้าเว็บหมดอายุ ให้รีเฟรชหน้าแล้วลองใหม่' ), 403 );
 		}
 		@set_time_limit( 60 ); // phpcs:ignore
