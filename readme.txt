@@ -4,7 +4,7 @@ Tags: security, malware, scanner, integrity
 Requires at least: 4.1
 Tested up to: 6.9
 Requires PHP: 5.6
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 
 สแกนไฟล์ WordPress หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข
@@ -20,6 +20,9 @@ License: GPLv2 or later
 เมนูอยู่ที่ Tools → NS Site Scanner
 
 == Changelog ==
+
+= 1.1.1 =
+* ใช้ชื่อ repo ใหม่ dogdoy/ns-site-scanner
 
 = 1.1.0 =
 * เปลี่ยนชื่อเป็น NS Site Scanner (โฟลเดอร์ ns-site-scanner) — เว็บที่ติดตั้ง Site Scanner 1.0.x ต้องลบตัวเก่าแล้วติดตั้งใหม่ 1 ครั้ง

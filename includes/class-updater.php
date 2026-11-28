@@ -1,7 +1,7 @@
 <?php
 /**
  * Updates from GitHub Releases, through WordPress' normal update screen.
- * Reads the latest release of dogdoy/site-scanner (public repo, no token) and offers its
+ * Reads the latest release of dogdoy/ns-site-scanner (public repo, no token) and offers its
  * attached zip (ns-site-scanner-x.y.z.zip) as the update package.
  */
 
@@ -11,7 +11,7 @@ defined( 'ABSPATH' ) || exit;
 
 class Updater {
 
-	const REPO      = 'dogdoy/site-scanner';
+	const REPO      = 'dogdoy/ns-site-scanner';
 	const SLUG      = 'ns-site-scanner';
 	const CACHE_KEY = 'ns_site_scanner_gh_release';
 	const CACHE_TTL = 6 * HOUR_IN_SECONDS;
