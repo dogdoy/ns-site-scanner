@@ -4,7 +4,7 @@ Tags: security, malware, scanner, integrity
 Requires at least: 4.1
 Tested up to: 6.9
 Requires PHP: 5.6
-Stable tag: 1.1.2
+Stable tag: 1.1.3
 License: GPLv2 or later
 
 สแกนไฟล์ WordPress หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข
@@ -20,6 +20,10 @@ License: GPLv2 or later
 เมนูอยู่ที่ Tools → NS Site Scanner
 
 == Changelog ==
+
+= 1.1.3 =
+* auto_prepend_file ที่ไม่ผ่านการตรวจ จะบอกเหตุผล (เช่น ไฟล์ปลายทางไม่ตรง template ของ Wordfence)
+* ทำงานได้บน host ที่ปิด realpath() หรือ realpath ใช้ไม่ได้เพราะ open_basedir (รู้จัก Wordfence และกักไฟล์ได้)
 
 = 1.1.2 =
 * auto_prepend_file ที่ชี้ไปไฟล์ที่ไม่มีอยู่ (เช่น ค่าค้างของ Wordfence หลังย้ายเว็บ) แจ้งเป็นระดับกลางพร้อมวิธีแก้ และบอกว่า PHP กำลังใช้ค่านั้นอยู่หรือไม่

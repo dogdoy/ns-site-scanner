@@ -75,6 +75,28 @@ class Scanner {
 		return rtrim( str_replace( '\\', '/', (string) $path ), '/' );
 	}
 
+	/**
+	 * realpath() with a fallback: some shared hosts disable realpath() or it fails
+	 * under open_basedir while is_file() still works. The fallback refuses
+	 * relative paths and dot segments, so it can't be used to escape a folder.
+	 *
+	 * @return string|false
+	 */
+	public static function real( $path ) {
+		$path = (string) $path;
+		if ( function_exists( 'realpath' ) ) {
+			$real = @realpath( $path ); // phpcs:ignore
+			if ( $real ) {
+				return self::norm( $real );
+			}
+		}
+		$norm = str_replace( '\\', '/', $path );
+		if ( '' === $norm || ( '/' !== $norm[0] && ! preg_match( '#^[A-Za-z]:/#', $norm ) ) || preg_match( '#(^|/)\.{1,2}(/|$)#', $norm ) ) {
+			return false;
+		}
+		return @file_exists( $norm ) ? self::norm( preg_replace( '#/+#', '/', $norm ) ) : false; // phpcs:ignore
+	}
+
 	public static function root() {
 		return self::norm( ABSPATH );
 	}
@@ -676,7 +698,8 @@ class Scanner {
 						: ' ถ้า PHP อ่านไฟล์นี้อยู่ ทุกหน้าจะ error';
 					$issues[] = self::issue( 'prepend_missing', self::SEV_MED, 'auto_prepend/append ชี้ไปไฟล์ที่ไม่มีอยู่ หรือเปิดไม่ได้ (' . $target . ')' . $active . '.' . $hint, self::line_at( $content, $off ), self::snippet( $content, $off ) );
 				} else {
-					$issues[] = self::issue( 'auto_prepend', self::SEV_HIGH, 'สั่งให้ PHP โหลดไฟล์แทรกเข้าทุกหน้า: ' . $target . $active, self::line_at( $content, $off ), self::snippet( $content, $off ) );
+					$why      = self::untrusted_reason( $target );
+					$issues[] = self::issue( 'auto_prepend', self::SEV_HIGH, 'สั่งให้ PHP โหลดไฟล์แทรกเข้าทุกหน้า: ' . $target . $active . ( $why ? ' (' . $why . ')' : '' ), self::line_at( $content, $off ), self::snippet( $content, $off ) );
 				}
 				break;
 			}
@@ -734,11 +757,34 @@ class Scanner {
 		);
 	}
 
+	/** Why a prepend target that exists isn't trusted — shown so a false positive can be diagnosed. */
+	private static function untrusted_reason( $target ) {
+		$real = self::real( $target );
+		if ( ! $real ) {
+			return 'is_file() เจอไฟล์ แต่ realpath() หาไม่เจอ';
+		}
+		if ( 'wordfence-waf.php' !== strtolower( basename( $real ) ) ) {
+			return $real !== self::norm( $target ) ? 'ชี้ไปที่ ' . $real : '';
+		}
+		$size = (int) @filesize( $real ); // phpcs:ignore
+		$code = $size > 0 && $size <= 4096 ? (string) @file_get_contents( $real ) : ''; // phpcs:ignore
+		$code = trim( preg_replace( '/\s+/', ' ', preg_replace( '#^\s*//[^\n]*$#m', '', $code ) ) );
+		$out  = 'ชื่อเหมือนไฟล์ของ Wordfence แต่เนื้อหาไม่ตรง template — ' . $size . ' bytes';
+		if ( $real !== self::norm( $target ) ) {
+			$out .= ', ไฟล์จริงอยู่ที่ ' . $real;
+		}
+		if ( '' !== $code ) {
+			$code = function_exists( 'mb_convert_encoding' ) ? mb_convert_encoding( $code, 'UTF-8', 'UTF-8' ) : $code;
+			$out .= ', เนื้อหา: ' . ( strlen( $code ) > 300 ? substr( $code, 0, 300 ) . '…' : $code );
+		}
+		return $out;
+	}
+
 	/** Is PHP currently prepending/appending this file for this request? */
 	private static function prepend_active( $target ) {
 		foreach ( array( 'auto_prepend_file', 'auto_append_file' ) as $key ) {
 			$cur = (string) ini_get( $key );
-			if ( '' !== $cur && ( $cur === $target || ( @realpath( $cur ) && @realpath( $cur ) === @realpath( $target ) ) ) ) { // phpcs:ignore
+			if ( '' !== $cur && ( $cur === $target || ( self::real( $cur ) && self::real( $cur ) === self::real( $target ) ) ) ) {
 				return true;
 			}
 		}
@@ -747,11 +793,10 @@ class Scanner {
 
 	/** auto_prepend_file targets written by known firewalls. */
 	private static function trusted_prepend( $target ) {
-		$real = @realpath( $target ); // phpcs:ignore -- open_basedir may warn.
+		$real = self::real( $target );
 		if ( ! $real ) {
 			return false;
 		}
-		$real    = self::norm( $real );
 		$plugins = self::norm( WP_PLUGIN_DIR );
 		if ( self::is_wordfence_bootstrap( $real ) ) {
 			return true;

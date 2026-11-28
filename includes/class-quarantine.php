@@ -54,11 +54,10 @@ class Quarantine {
 			return new \WP_Error( 'ns_site_scanner_not_found', 'ไม่พบรายการนี้' );
 		}
 		$abs = Scanner::abs( $row['path'] );
-		$abs_real = realpath( $abs );
+		$abs_real = Scanner::real( $abs );
 		if ( ! $abs_real || ! is_file( $abs_real ) ) {
 			return new \WP_Error( 'ns_site_scanner_missing', 'ไม่พบไฟล์นี้แล้ว' );
 		}
-		$abs_real = Scanner::norm( $abs_real );
 		$inside   = 0 === strpos( $abs_real, Scanner::root() . '/' ) || 0 === strpos( $abs_real, Scanner::norm( WP_CONTENT_DIR ) . '/' );
 		if ( ! $inside ) {
 			return new \WP_Error( 'ns_site_scanner_outside', 'ไฟล์อยู่นอกโฟลเดอร์ WordPress' );
