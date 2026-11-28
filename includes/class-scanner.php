@@ -696,9 +696,18 @@ class Scanner {
 					$hint = 'wordfence-waf.php' === strtolower( basename( $target ) )
 						? ' น่าจะเป็นค่าค้างของ Wordfence จากตอนย้ายเว็บ ให้เข้า Wordfence → Firewall แล้วตั้งค่า Extended Protection ใหม่ หรือแก้ path ในไฟล์นี้ให้ตรงกับที่อยู่ปัจจุบัน'
 						: ' ถ้า PHP อ่านไฟล์นี้อยู่ ทุกหน้าจะ error';
-					$issues[] = self::issue( 'prepend_missing', self::SEV_MED, 'auto_prepend/append ชี้ไปไฟล์ที่ไม่มีอยู่ หรือเปิดไม่ได้ (' . $target . ')' . $active . '.' . $hint, self::line_at( $content, $off ), self::snippet( $content, $off ) );
+					$issue = self::issue( 'prepend_missing', self::SEV_MED, 'auto_prepend/append ชี้ไปไฟล์ที่ไม่มีอยู่ หรือเปิดไม่ได้ (' . $target . ')' . $active . '.' . $hint, self::line_at( $content, $off ), self::snippet( $content, $off ) );
+					if ( 'wordfence-waf.php' === strtolower( basename( $target ) ) ) {
+						$issue['fix'] = 'wordfence_path';
+					}
+					$issues[] = $issue;
 				} elseif ( $notes = self::wordfence_notes( $target ) ) { // phpcs:ignore
-					$issues[] = self::issue( 'wordfence_prepend', self::SEV_LOW, 'Firewall ของ Wordfence (ของจริง): ' . $target . $active . ' — ' . implode( ' / ', $notes ), self::line_at( $content, $off ), self::snippet( $content, $off ) );
+					$issue = self::issue( 'wordfence_prepend', self::SEV_LOW, 'Firewall ของ Wordfence (ของจริง): ' . $target . $active . ' — ' . implode( ' / ', $notes ), self::line_at( $content, $off ), self::snippet( $content, $off ) );
+					$real  = self::real( $target );
+					if ( $real && ! self::inside_site( $real ) ) {
+						$issue['fix'] = 'wordfence_path';
+					}
+					$issues[] = $issue;
 				} else {
 					$why      = self::untrusted_reason( $target );
 					$issues[] = self::issue( 'auto_prepend', self::SEV_HIGH, 'สั่งให้ PHP โหลดไฟล์แทรกเข้าทุกหน้า: ' . $target . $active . ( $why ? ' (' . $why . ')' : '' ), self::line_at( $content, $off ), self::snippet( $content, $off ) );
@@ -798,7 +807,7 @@ class Scanner {
 		return $out;
 	}
 
-	private static function inside_site( $real ) {
+	public static function inside_site( $real ) {
 		$real = self::norm( $real ) . '/';
 		return 0 === strpos( $real, self::root() . '/' ) || 0 === strpos( $real, self::norm( WP_CONTENT_DIR ) . '/' );
 	}
@@ -812,9 +821,9 @@ class Scanner {
 		}
 		$notes = array();
 		if ( ! self::inside_site( $real ) ) {
-			$notes[] = 'ไฟล์ firewall นี้อยู่นอกเว็บนี้ (น่าจะเป็นของ WordPress อีกเว็บบน server เดียวกัน) ทำให้เว็บนี้ใช้กฎและ log ของเว็บนั้น แนะนำให้เข้า Wordfence → Firewall ของเว็บนี้แล้วตั้งค่า Extended Protection ใหม่';
+			$notes[] = 'ไฟล์ firewall นี้อยู่นอกเว็บนี้ (น่าจะเป็นของ WordPress อีกเว็บบน server เดียวกัน) ทำให้เว็บนี้ใช้กฎและ log ของเว็บนั้น — กด "แก้ให้อัตโนมัติ" เพื่อชี้กลับมาที่ไฟล์ของเว็บนี้';
 		}
-		if ( '' !== $wf['chain'] ) {
+		if ( $notes && '' !== $wf['chain'] ) {
 			$notes[] = 'Wordfence include ไฟล์ ' . $wf['chain'] . ' ที่ถูกตั้งเป็น auto_prepend_file อยู่ก่อนติดตั้ง Wordfence (ถ้าอยู่ใน /var/www หรือ /usr มักเป็นของ host — ตรวจจากปลั๊กอินนี้ไม่ได้ ถ้าไม่แน่ใจให้ถาม host)';
 		}
 		return $notes;
@@ -840,7 +849,8 @@ class Scanner {
 		$plugins = self::norm( WP_PLUGIN_DIR );
 		$wf = self::wordfence_bootstrap( $real );
 		if ( $wf ) {
-			return '' === $wf['chain'] && self::inside_site( $real );
+			// A chained earlier prepend is something Wordfence itself recorded at install time.
+			return self::inside_site( $real );
 		}
 		// Plugin files are checked against wordpress.org checksums separately.
 		return in_array(

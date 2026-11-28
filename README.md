@@ -26,6 +26,18 @@
 
 ไฟล์ที่กักจะถูกย้ายไปที่ `wp-content/ns-site-scanner-quarantine/` และเปลี่ยนชื่อเป็น `.quarantined` จึงรันไม่ได้ กด **คืนไฟล์** หรือ **ลบถาวร** ได้ภายหลัง ส่วน `wp-config.php` จะไม่ถูกกัก
 
+## แก้ Wordfence ที่ชี้ไปเว็บอื่นให้อัตโนมัติ
+
+เว็บที่ copy หรือย้ายมา มักมี `.user.ini` / `.htaccess` ที่ `auto_prepend_file` ยังชี้ไปที่ `wordfence-waf.php` ของเว็บต้นทาง หรือ path เก่าที่ไม่มีแล้ว รายการแบบนี้จะมีปุ่ม **แก้ให้อัตโนมัติ** ซึ่งจะ:
+
+- แก้เฉพาะบรรทัด `auto_prepend_file` ใน block `Wordfence WAF` ที่ Wordfence เขียนไว้ ส่วนอื่นของไฟล์ไม่แตะ
+- ชี้ไปที่ `wordfence-waf.php` ของเว็บนี้ และถ้าไฟล์เดิม include ไฟล์ของ host (เช่น `/var/www/html/...`) จะเขียน `wordfence-waf.php` ใหม่ตาม template ของ Wordfence โดยยัง include ไฟล์นั้นต่อ
+- สำรองไฟล์ก่อนแก้ไว้ที่ `wp-content/ns-site-scanner-quarantine/backups/` และกด **ย้อนกลับ** ได้
+
+จะไม่แก้ให้ ถ้า: ไม่มีปลั๊กอิน Wordfence, ไม่มี block ของ Wordfence, ไฟล์ปลายทางหรือ `wordfence-waf.php` ของเว็บนี้ไม่ตรงกับ template ของ Wordfence, หรือไฟล์ตั้งค่าไม่ได้อยู่ที่ root ของเว็บ
+
+หลังแก้ PHP อาจใช้เวลาประมาณ 5 นาที (`user_ini.cache_ttl`) กว่าจะอ่านค่าใหม่
+
 ## ข้อจำกัด
 
 - ถ้าเว็บโดนเจาะไปแล้ว มัลแวร์อาจแก้ตัวปลั๊กอินนี้ได้ ผลสแกนจึงช่วยหาได้ แต่ไม่ใช่การรับรองว่าเว็บสะอาด 100%

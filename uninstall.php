@@ -9,7 +9,7 @@ defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 global $wpdb;
 $wpdb->query( 'DROP TABLE IF EXISTS ' . $wpdb->base_prefix . 'ns_site_scanner_results' ); // phpcs:ignore
 
-foreach ( array( 'ns_site_scanner_job', 'ns_site_scanner_last', 'ns_site_scanner_ignored', 'ns_site_scanner_quarantine' ) as $opt ) {
+foreach ( array( 'ns_site_scanner_job', 'ns_site_scanner_last', 'ns_site_scanner_ignored', 'ns_site_scanner_quarantine', 'ns_site_scanner_fixes' ) as $opt ) {
 	delete_option( $opt );
 }
 foreach ( array( 'ns_site_scanner_db', 'ns-site-scanner_updater_seen' ) as $opt ) {

@@ -16,7 +16,7 @@ class Admin {
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( NS_SITE_SCANNER_FILE ), array( __CLASS__, 'action_link' ) );
 
-		foreach ( array( 'start', 'step', 'cancel', 'ignore', 'clear_ignored', 'quarantine', 'restore', 'delete', 'view' ) as $action ) {
+		foreach ( array( 'start', 'step', 'cancel', 'ignore', 'clear_ignored', 'quarantine', 'restore', 'delete', 'view', 'fix', 'undo_fix', 'dismiss_fix' ) as $action ) {
 			add_action( 'wp_ajax_ns_site_scanner_' . $action, array( __CLASS__, 'ajax_' . $action ) );
 		}
 	}
@@ -153,6 +153,27 @@ class Admin {
 				</table>
 			<?php endif; ?>
 
+			<?php $fixes = Fixer::fixes(); ?>
+			<?php if ( $fixes ) : ?>
+				<h2>การแก้ไขอัตโนมัติที่ทำไป</h2>
+				<p class="description">ไฟล์เดิมถูกสำรองไว้ใน <code><?php echo esc_html( Scanner::rel( Quarantine::dir() . '/backups' ) ); ?></code> ถ้าเว็บมีปัญหาหลังแก้ ให้กด "ย้อนกลับ"</p>
+				<table class="widefat ss-table" id="ss-fixes">
+					<thead><tr><th>สิ่งที่แก้</th><th class="ss-col-meta">เมื่อ</th><th class="ss-col-act"></th></tr></thead>
+					<tbody>
+					<?php foreach ( array_reverse( $fixes ) as $fx ) : ?>
+						<tr data-fix="<?php echo esc_attr( $fx['id'] ); ?>">
+							<td><code class="ss-path"><?php echo esc_html( $fx['label'] ); ?></code><br><span class="ss-muted">เดิมชี้ไปที่ <?php echo esc_html( $fx['from'] ); ?></span></td>
+							<td class="ss-col-meta"><?php echo esc_html( self::date( 'j M Y H:i', $fx['time'] ) ); ?></td>
+							<td class="ss-col-act">
+								<button type="button" class="button button-small" data-act="undo_fix">ย้อนกลับ</button>
+								<button type="button" class="button button-small" data-act="dismiss_fix">ซ่อน</button>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
+
 			<?php if ( $ignored ) : ?>
 				<p class="ss-ignored">มี <?php echo (int) $ignored; ?> ไฟล์ที่ตั้งไว้ว่าไม่สนใจ · <a href="#" id="ss-clear-ignored">ล้างรายการนี้</a> (สแกนครั้งต่อไปจะแจ้งไฟล์เหล่านี้อีก)</p>
 			<?php endif; ?>
@@ -198,6 +219,9 @@ class Admin {
 				<span class="ss-muted"><?php echo esc_html( size_format( (int) $r['size'], 1 ) ); ?></span>
 			</td>
 			<td class="ss-col-act">
+				<?php if ( Fixer::fixable( $issues ) ) : ?>
+					<button type="button" class="button button-small button-primary" data-act="fix">แก้ให้อัตโนมัติ</button><br>
+				<?php endif; ?>
 				<button type="button" class="button button-small" data-act="view">ดูโค้ด</button>
 				<button type="button" class="button button-small" data-act="ignore">ไม่สนใจ</button>
 				<button type="button" class="button button-small ss-danger" data-act="quarantine">กักไฟล์</button>
@@ -300,6 +324,25 @@ class Admin {
 	public static function ajax_delete() {
 		self::guard();
 		self::respond( Quarantine::delete( self::id() ) );
+	}
+
+	private static function fix_id() {
+		return isset( $_POST['fix'] ) ? preg_replace( '/[^A-Za-z0-9]/', '', (string) wp_unslash( $_POST['fix'] ) ) : ''; // phpcs:ignore
+	}
+
+	public static function ajax_fix() {
+		self::guard();
+		self::respond( Fixer::fix_wordfence( self::id() ) );
+	}
+
+	public static function ajax_undo_fix() {
+		self::guard();
+		self::respond( Fixer::undo( self::fix_id() ) );
+	}
+
+	public static function ajax_dismiss_fix() {
+		self::guard();
+		self::respond( Fixer::dismiss( self::fix_id() ) );
 	}
 
 	public static function ajax_view() {

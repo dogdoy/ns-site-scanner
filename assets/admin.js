@@ -128,15 +128,19 @@
 		quarantine: 'กักไฟล์นี้? ไฟล์จะถูกย้ายออกและรันไม่ได้\nถ้าเป็นไฟล์ที่เว็บใช้งานอยู่ เว็บอาจแสดงผลผิด (กดคืนไฟล์ได้ภายหลัง)',
 		'delete': 'ลบไฟล์ที่กักไว้นี้ถาวร? ลบแล้วกู้คืนไม่ได้',
 		ignore: null,
-		restore: 'คืนไฟล์กลับไปที่ตำแหน่งเดิม? ไฟล์จะรันได้อีกครั้ง'
+		restore: 'คืนไฟล์กลับไปที่ตำแหน่งเดิม? ไฟล์จะรันได้อีกครั้ง',
+		fix: 'แก้ให้ Wordfence ชี้ไปที่ wordfence-waf.php ของเว็บนี้?\n\nไฟล์ที่ถูกแก้จะถูกสำรองไว้ก่อน และกด "ย้อนกลับ" ได้ภายหลัง\nหลังแก้ PHP อาจใช้เวลาประมาณ 5 นาทีกว่าจะอ่านค่าใหม่',
+		undo_fix: 'ย้อนกลับไฟล์เป็นแบบก่อนแก้?',
+		dismiss_fix: null
 	};
 
 	document.addEventListener('click', function (e) {
 		var btn = e.target.closest('[data-act]');
 		if (!btn) { return; }
 		var tr = btn.closest('tr');
-		var id = tr && tr.dataset.id;
 		var act = btn.dataset.act;
+		var isFix = act === 'undo_fix' || act === 'dismiss_fix';
+		var id = tr && (isFix ? tr.dataset.fix : tr.dataset.id);
 		if (!id) { return; }
 
 		if (act === 'view') {
@@ -156,12 +160,13 @@
 		var buttons = tr ? tr.querySelectorAll('button') : [];
 		buttons.forEach(function (b) { b.disabled = true; });
 		if (btn) { btn.classList.add('is-busy'); }
-		return post(act, { id: id }).then(function () {
+		return post(act, (act === 'undo_fix' || act === 'dismiss_fix') ? { fix: id } : { id: id }).then(function (res) {
 			closeView();
+			if (res && res.message) { window.alert(res.message); }
 			if (tr) {
 				tr.classList.add('ss-done');
 				setTimeout(function () {
-					if (act === 'quarantine' || act === 'restore') {
+					if (act === 'quarantine' || act === 'restore' || act === 'fix' || act === 'undo_fix') {
 						window.location.reload();
 					} else {
 						tr.remove();
