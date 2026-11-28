@@ -697,6 +697,8 @@ class Scanner {
 						? ' น่าจะเป็นค่าค้างของ Wordfence จากตอนย้ายเว็บ ให้เข้า Wordfence → Firewall แล้วตั้งค่า Extended Protection ใหม่ หรือแก้ path ในไฟล์นี้ให้ตรงกับที่อยู่ปัจจุบัน'
 						: ' ถ้า PHP อ่านไฟล์นี้อยู่ ทุกหน้าจะ error';
 					$issues[] = self::issue( 'prepend_missing', self::SEV_MED, 'auto_prepend/append ชี้ไปไฟล์ที่ไม่มีอยู่ หรือเปิดไม่ได้ (' . $target . ')' . $active . '.' . $hint, self::line_at( $content, $off ), self::snippet( $content, $off ) );
+				} elseif ( $notes = self::wordfence_notes( $target ) ) { // phpcs:ignore
+					$issues[] = self::issue( 'wordfence_prepend', self::SEV_LOW, 'Firewall ของ Wordfence (ของจริง): ' . $target . $active . ' — ' . implode( ' / ', $notes ), self::line_at( $content, $off ), self::snippet( $content, $off ) );
 				} else {
 					$why      = self::untrusted_reason( $target );
 					$issues[] = self::issue( 'auto_prepend', self::SEV_HIGH, 'สั่งให้ PHP โหลดไฟล์แทรกเข้าทุกหน้า: ' . $target . $active . ( $why ? ' (' . $why . ')' : '' ), self::line_at( $content, $off ), self::snippet( $content, $off ) );
@@ -743,18 +745,34 @@ class Scanner {
 		return (bool) preg_match( '/\A(?:\xEF\xBB\xBF)?<\?php\s+(?:exit|die)\s*(?:\(\s*(?:\'[^\'\n]{0,200}\'|"[^"\n]{0,200}"|\d+)?\s*\))?\s*;/i', $content );
 	}
 
-	/** Exactly the wordfence-waf.php that Wordfence writes (no extra code). */
-	public static function is_wordfence_bootstrap( $abs ) {
-		if ( 'wordfence-waf.php' !== strtolower( basename( $abs ) ) || ! is_file( $abs ) || filesize( $abs ) > 4096 ) {
-			return false;
+	/**
+	 * Parse a wordfence-waf.php written by Wordfence.
+	 *
+	 * @return array|null null if it isn't exactly Wordfence's template; otherwise
+	 *                    array( 'chain' => '' ) or the path of the earlier auto_prepend_file
+	 *                    Wordfence chained in when it was installed.
+	 */
+	public static function wordfence_bootstrap( $abs ) {
+		if ( 'wordfence-waf.php' !== strtolower( basename( $abs ) ) || ! @is_file( $abs ) || @filesize( $abs ) > 4096 ) { // phpcs:ignore
+			return null;
 		}
-		$code = preg_replace( '#^\s*//[^\n]*$#m', '', (string) file_get_contents( $abs ) ); // phpcs:ignore
+		$code = preg_replace( '#^\s*//[^\n]*$#m', '', (string) @file_get_contents( $abs ) ); // phpcs:ignore
 		$code = preg_replace( '/\s+/', '', $code );
-		$path = '\'(?:[^\'\\\\]|\.\.)*\'';
-		return (bool) preg_match(
-			'#\A<\?php(?:if\(file_exists\(__DIR__\.' . $path . '\)\){define\("WFWAF_LOG_PATH",__DIR__\.' . $path . '\);include_once__DIR__\.\'[^\'\\\\]*wordfence/waf/bootstrap\.php\';})\z#',
-			$code
+		$path = '\'(?:[^\'\\\\]|\\\\.)*\'';
+		$ok   = preg_match(
+			'#\A<\?php(?:if\(file_exists\((' . $path . ')\)\){include_once\1;})?if\(file_exists\(__DIR__\.' . $path . '\)\){define\("WFWAF_LOG_PATH",__DIR__\.' . $path . '\);include_once__DIR__\.\'[^\'\\\\]*wordfence/waf/bootstrap\.php\';}\z#',
+			$code,
+			$m
 		);
+		if ( ! $ok ) {
+			return null;
+		}
+		return array( 'chain' => empty( $m[1] ) ? '' : stripslashes( substr( $m[1], 1, -1 ) ) );
+	}
+
+	/** Exactly the wordfence-waf.php that Wordfence writes, with or without a chained earlier prepend. */
+	public static function is_wordfence_bootstrap( $abs ) {
+		return null !== self::wordfence_bootstrap( $abs );
 	}
 
 	/** Why a prepend target that exists isn't trusted — shown so a false positive can be diagnosed. */
@@ -780,6 +798,28 @@ class Scanner {
 		return $out;
 	}
 
+	private static function inside_site( $real ) {
+		$real = self::norm( $real ) . '/';
+		return 0 === strpos( $real, self::root() . '/' ) || 0 === strpos( $real, self::norm( WP_CONTENT_DIR ) . '/' );
+	}
+
+	/** Genuine Wordfence firewall that's chained to another file or belongs to another site: low, with why. */
+	private static function wordfence_notes( $target ) {
+		$real = self::real( $target );
+		$wf   = $real ? self::wordfence_bootstrap( $real ) : null;
+		if ( ! $wf ) {
+			return null;
+		}
+		$notes = array();
+		if ( ! self::inside_site( $real ) ) {
+			$notes[] = 'ไฟล์ firewall นี้อยู่นอกเว็บนี้ (น่าจะเป็นของ WordPress อีกเว็บบน server เดียวกัน) ทำให้เว็บนี้ใช้กฎและ log ของเว็บนั้น แนะนำให้เข้า Wordfence → Firewall ของเว็บนี้แล้วตั้งค่า Extended Protection ใหม่';
+		}
+		if ( '' !== $wf['chain'] ) {
+			$notes[] = 'Wordfence include ไฟล์ ' . $wf['chain'] . ' ที่ถูกตั้งเป็น auto_prepend_file อยู่ก่อนติดตั้ง Wordfence (ถ้าอยู่ใน /var/www หรือ /usr มักเป็นของ host — ตรวจจากปลั๊กอินนี้ไม่ได้ ถ้าไม่แน่ใจให้ถาม host)';
+		}
+		return $notes;
+	}
+
 	/** Is PHP currently prepending/appending this file for this request? */
 	private static function prepend_active( $target ) {
 		foreach ( array( 'auto_prepend_file', 'auto_append_file' ) as $key ) {
@@ -798,8 +838,9 @@ class Scanner {
 			return false;
 		}
 		$plugins = self::norm( WP_PLUGIN_DIR );
-		if ( self::is_wordfence_bootstrap( $real ) ) {
-			return true;
+		$wf = self::wordfence_bootstrap( $real );
+		if ( $wf ) {
+			return '' === $wf['chain'] && self::inside_site( $real );
 		}
 		// Plugin files are checked against wordpress.org checksums separately.
 		return in_array(
