@@ -668,8 +668,16 @@ class Scanner {
 				if ( '' === $target || 'none' === strtolower( $target ) || self::trusted_prepend( $target ) ) {
 					continue;
 				}
-				$off      = $m[0][1];
-				$issues[] = self::issue( 'auto_prepend', self::SEV_HIGH, 'สั่งให้ PHP โหลดไฟล์แทรกเข้าทุกหน้า (auto_prepend/append)', self::line_at( $content, $off ), self::snippet( $content, $off ) );
+				$off    = $m[0][1];
+				$active = self::prepend_active( $target ) ? ' — PHP กำลังใช้ค่านี้อยู่' : '';
+				if ( ! @is_file( $target ) ) { // phpcs:ignore
+					$hint = 'wordfence-waf.php' === strtolower( basename( $target ) )
+						? ' น่าจะเป็นค่าค้างของ Wordfence จากตอนย้ายเว็บ ให้เข้า Wordfence → Firewall แล้วตั้งค่า Extended Protection ใหม่ หรือแก้ path ในไฟล์นี้ให้ตรงกับที่อยู่ปัจจุบัน'
+						: ' ถ้า PHP อ่านไฟล์นี้อยู่ ทุกหน้าจะ error';
+					$issues[] = self::issue( 'prepend_missing', self::SEV_MED, 'auto_prepend/append ชี้ไปไฟล์ที่ไม่มีอยู่ หรือเปิดไม่ได้ (' . $target . ')' . $active . '.' . $hint, self::line_at( $content, $off ), self::snippet( $content, $off ) );
+				} else {
+					$issues[] = self::issue( 'auto_prepend', self::SEV_HIGH, 'สั่งให้ PHP โหลดไฟล์แทรกเข้าทุกหน้า: ' . $target . $active, self::line_at( $content, $off ), self::snippet( $content, $off ) );
+				}
 				break;
 			}
 		}
@@ -726,9 +734,20 @@ class Scanner {
 		);
 	}
 
+	/** Is PHP currently prepending/appending this file for this request? */
+	private static function prepend_active( $target ) {
+		foreach ( array( 'auto_prepend_file', 'auto_append_file' ) as $key ) {
+			$cur = (string) ini_get( $key );
+			if ( '' !== $cur && ( $cur === $target || ( @realpath( $cur ) && @realpath( $cur ) === @realpath( $target ) ) ) ) { // phpcs:ignore
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** auto_prepend_file targets written by known firewalls. */
 	private static function trusted_prepend( $target ) {
-		$real = realpath( $target );
+		$real = @realpath( $target ); // phpcs:ignore -- open_basedir may warn.
 		if ( ! $real ) {
 			return false;
 		}
