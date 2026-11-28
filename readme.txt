@@ -4,7 +4,7 @@ Tags: security, malware, scanner, integrity
 Requires at least: 4.1
 Tested up to: 6.9
 Requires PHP: 5.6
-Stable tag: 1.2.1
+Stable tag: 1.2.2
 License: GPLv2 or later
 
 สแกนไฟล์ WordPress หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข
@@ -20,6 +20,10 @@ License: GPLv2 or later
 เมนูอยู่ที่ Tools → NS Site Scanner
 
 == Changelog ==
+
+= 1.2.2 =
+* ถอดรหัสหลายชั้นที่ไม่มีการรันโค้ดในไฟล์ ลดเป็นระดับต่ำ
+* ไม่แจ้งบรรทัดยาวที่เป็นข้อมูล JSON, ไฟล์ .phpstorm.meta.php และ index.php เปล่าที่ปลั๊กอินสร้างเอง
 
 = 1.2.1 =
 * ไม่แจ้ง index.php เปล่า/"Silence is golden" และ cache ของ Twig (เช่น WPML) ใน uploads — ยังตรวจเนื้อหาด้วย pattern เหมือนเดิม

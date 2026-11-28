@@ -549,7 +549,7 @@ class Scanner {
 				if ( isset( $ctx['plugins'][ $pdir ]['files'][ $pfile ] ) ) {
 					$expected = $ctx['plugins'][ $pdir ]['files'][ $pfile ];
 					$kind     = 'plugin';
-				} elseif ( $is_php ) {
+				} elseif ( $is_php && ! self::is_inert_php( (string) @file_get_contents( $abs, false, null, 0, 4097 ) ) ) { // phpcs:ignore
 					$issues[] = self::issue( 'extra_plugin_file', self::SEV_MED, 'ไฟล์ PHP ที่ไม่มีในปลั๊กอิน ' . $ctx['plugins'][ $pdir ]['name'] . ' ' . $ctx['plugins'][ $pdir ]['version'] . ' ต้นฉบับ' );
 				}
 			}
@@ -576,7 +576,7 @@ class Scanner {
 					$issues[] = self::issue( 'php_in_uploads', self::SEV_HIGH, 'ไฟล์ PHP ในโฟลเดอร์ uploads (ปกติไม่ควรมี)' );
 				}
 			}
-			if ( $is_php && '.' === substr( $name, 0, 1 ) ) {
+			if ( $is_php && '.' === substr( $name, 0, 1 ) && ! ( in_array( $name, array( '.phpstorm.meta.php', '.php-cs-fixer.php', '.php-cs-fixer.dist.php', '.php_cs', '.php_cs.dist' ), true ) && false === strpos( $abs, $ctx['uploads'] ) ) ) {
 				$issues[] = self::issue( 'hidden_php', self::SEV_MED, 'ไฟล์ PHP ที่ซ่อนไว้ (ชื่อขึ้นต้นด้วยจุด)' );
 			}
 		}
@@ -678,8 +678,17 @@ class Scanner {
 				$issues[] = self::issue( $sig[0], $sig[2], $sig[3], self::line_at( $content, $off ), self::snippet( $content, $off ) );
 			}
 		}
+		// Decoding layers alone are common (plugins obscure stored data); suspicious when code is also run.
+		foreach ( $issues as $k => $i ) {
+			if ( 'decode_chain' === $i['code'] && ! preg_match( '/\b(?:eval|assert|create_function)\s*\(|\$[a-z_]\w*\s*\(\s*\$/i', $content ) ) {
+				$issues[ $k ]['sev']   = self::SEV_LOW;
+				$issues[ $k ]['label'] = 'ถอดรหัสซ้อนกันหลายชั้น แต่ไม่พบการรันโค้ดในไฟล์ (มักเป็นการเข้ารหัสข้อมูลของปลั๊กอิน)';
+			}
+		}
+
 		// Whole payload squeezed into one huge line.
-		if ( preg_match( '/^[^\n]{20000,}+/m', $content, $m, PREG_OFFSET_CAPTURE ) && substr_count( $m[0][0], ' ' ) < strlen( $m[0][0] ) / 50 ) {
+		if ( preg_match( '/^[^\n]{20000,}+/m', $content, $m, PREG_OFFSET_CAPTURE ) && substr_count( $m[0][0], ' ' ) < strlen( $m[0][0] ) / 50
+			&& ( substr_count( $m[0][0], '"' ) + substr_count( $m[0][0], "'" ) ) < strlen( $m[0][0] ) / 50 ) {
 			$off      = $m[0][1];
 			$issues[] = self::issue( 'long_line', self::SEV_LOW, 'บรรทัดยาวผิดปกติแทบไม่มีช่องว่าง (โค้ดอาจถูกบีบ/ซ่อน)', self::line_at( $content, $off ), self::snippet( $content, $off ) );
 		}
