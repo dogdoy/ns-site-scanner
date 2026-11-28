@@ -16,6 +16,9 @@ class Updater {
 	const CACHE_KEY = 'site_scanner_gh_release';
 	const CACHE_TTL = 6 * HOUR_IN_SECONDS;
 
+	/** Why the last GitHub lookup failed, per method ('api', 'redirect'). */
+	private static $errors = array();
+
 	public static function init() {
 		add_filter( 'update_plugins_github.com', array( __CLASS__, 'update_uri_filter' ), 10, 2 );
 		add_filter( 'pre_set_site_transient_update_plugins', array( __CLASS__, 'inject_update' ) );
@@ -25,6 +28,8 @@ class Updater {
 		add_filter( 'plugin_row_meta', array( __CLASS__, 'row_meta' ), 10, 2 );
 		add_action( 'admin_init', array( __CLASS__, 'manual_check' ) );
 		add_action( 'admin_init', array( __CLASS__, 'after_version_change' ) );
+		add_action( 'admin_notices', array( __CLASS__, 'check_notice' ) );
+		add_action( 'network_admin_notices', array( __CLASS__, 'check_notice' ) );
 	}
 
 	/** After install / manual zip upload: force a fresh core check so the auto-update link appears now. */
@@ -70,7 +75,20 @@ class Updater {
 
 	private static function from_api() {
 		$res = wp_remote_get( 'https://api.github.com/repos/' . self::REPO . '/releases/latest', self::request_args() );
-		if ( is_wp_error( $res ) || 200 !== wp_remote_retrieve_response_code( $res ) ) {
+		if ( is_wp_error( $res ) ) {
+			self::$errors['api'] = $res->get_error_message();
+			return null;
+		}
+		$code = (int) wp_remote_retrieve_response_code( $res );
+		if ( 200 !== $code ) {
+			$remaining = wp_remote_retrieve_header( $res, 'x-ratelimit-remaining' );
+			if ( ( 403 === $code || 429 === $code ) && '0' === (string) $remaining ) {
+				self::$errors['api'] = 'GitHub API จำกัดจำนวนครั้งต่อ IP (rate limit, HTTP ' . $code . ')';
+			} elseif ( 404 === $code ) {
+				self::$errors['api'] = 'ไม่พบ release ใน repo (HTTP 404)';
+			} else {
+				self::$errors['api'] = 'HTTP ' . $code;
+			}
 			return null;
 		}
 		$json    = json_decode( wp_remote_retrieve_body( $res ), true );
@@ -83,6 +101,7 @@ class Updater {
 			}
 		}
 		if ( ! $version || ! $package || ! empty( $json['draft'] ) || ! empty( $json['prerelease'] ) ) {
+			self::$errors['api'] = 'release ล่าสุดไม่มีไฟล์ ' . self::SLUG . '-x.y.z.zip';
 			return null;
 		}
 		return array(
@@ -100,10 +119,12 @@ class Updater {
 		$args['redirection'] = 0;
 		$res = wp_remote_head( 'https://github.com/' . self::REPO . '/releases/latest', $args );
 		if ( is_wp_error( $res ) ) {
+			self::$errors['redirect'] = $res->get_error_message();
 			return null;
 		}
 		$location = (string) wp_remote_retrieve_header( $res, 'location' );
 		if ( ! preg_match( '#/releases/tag/v?([0-9][0-9A-Za-z.\-]*)$#', $location, $m ) ) {
+			self::$errors['redirect'] = 'HTTP ' . (int) wp_remote_retrieve_response_code( $res ) . ( $location ? ' → ' . $location : '' );
 			return null;
 		}
 		$version = $m[1];
@@ -235,6 +256,60 @@ class Updater {
 		return $links;
 	}
 
+	/** Is github.com blocked by WP_HTTP_BLOCK_EXTERNAL? */
+	private static function http_blocked() {
+		if ( ! defined( 'WP_HTTP_BLOCK_EXTERNAL' ) || ! WP_HTTP_BLOCK_EXTERNAL ) {
+			return false;
+		}
+		$allowed = defined( 'WP_ACCESSIBLE_HOSTS' ) ? (string) WP_ACCESSIBLE_HOSTS : '';
+		return false === strpos( $allowed, 'github.com' ) && false === strpos( $allowed, '*' );
+	}
+
+	/** Result of the last "ตรวจสอบอัปเดต" click, shown once on the Plugins screen. */
+	public static function check_notice() {
+		if ( ! current_user_can( 'update_plugins' ) ) {
+			return;
+		}
+		$key    = 'site_scanner_check_result_' . get_current_user_id();
+		$result = get_site_transient( $key );
+		if ( ! is_array( $result ) ) {
+			return;
+		}
+		delete_site_transient( $key );
+
+		$name     = '<strong>Site Scanner</strong>';
+		$releases = 'https://github.com/' . self::REPO . '/releases';
+
+		if ( '' === $result['latest'] ) {
+			$lines = array();
+			if ( $result['blocked'] ) {
+				$lines[] = 'wp-config.php ตั้ง <code>WP_HTTP_BLOCK_EXTERNAL</code> ไว้ ทำให้เว็บเชื่อมต่อภายนอกไม่ได้ ให้เพิ่ม <code>github.com</code> และ <code>api.github.com</code> ใน <code>WP_ACCESSIBLE_HOSTS</code>';
+			}
+			foreach ( array( 'api' => 'api.github.com', 'redirect' => 'github.com' ) as $k => $host ) {
+				if ( ! empty( $result['errors'][ $k ] ) ) {
+					$lines[] = '<code>' . $host . '</code>: ' . esc_html( $result['errors'][ $k ] );
+				}
+			}
+			echo '<div class="notice notice-error is-dismissible"><p>' . $name . ': ตรวจสอบอัปเดตไม่สำเร็จ เพราะเซิร์ฟเวอร์ดึงข้อมูลจาก GitHub ไม่ได้</p>'; // phpcs:ignore
+			if ( $lines ) {
+				echo '<ul style="list-style:disc;margin-left:2em">';
+				foreach ( $lines as $line ) {
+					echo '<li>' . $line . '</li>'; // phpcs:ignore
+				}
+				echo '</ul>';
+			}
+			echo '<p>ถ้า host บล็อกการเชื่อมต่อออกภายนอก ให้ติดต่อ host ให้อนุญาต <code>api.github.com</code> และ <code>github.com</code> หรือดาวน์โหลด zip จาก <a href="' . esc_url( $releases ) . '" target="_blank" rel="noopener">GitHub Releases</a> มาอัปโหลดเอง</p></div>';
+			return;
+		}
+
+		$via = empty( $result['errors']['api'] ) ? '' : ' <span style="color:#646970">(GitHub API ใช้ไม่ได้: ' . esc_html( $result['errors']['api'] ) . ' — ใช้ทางสำรองแทน)</span>';
+		if ( version_compare( $result['latest'], $result['installed'], '>' ) ) {
+			echo '<div class="notice notice-warning is-dismissible"><p>' . $name . ': มีเวอร์ชันใหม่ <strong>' . esc_html( $result['latest'] ) . '</strong> (เว็บนี้ติดตั้ง ' . esc_html( $result['installed'] ) . ') กด <em>update now</em> ใต้ชื่อปลั๊กอินได้เลย' . $via . '</p></div>'; // phpcs:ignore
+		} else {
+			echo '<div class="notice notice-success is-dismissible"><p>' . $name . ': เป็นเวอร์ชันล่าสุดแล้ว (' . esc_html( $result['installed'] ) . ') — ล่าสุดบน GitHub คือ <a href="' . esc_url( $result['url'] ) . '" target="_blank" rel="noopener">' . esc_html( $result['latest'] ) . '</a>' . $via . '</p></div>'; // phpcs:ignore
+		}
+	}
+
 	/** "ตรวจสอบอัปเดต" link: skip the 6-hour cache and the 12-hour core check. */
 	public static function manual_check() {
 		if ( empty( $_GET['site_scanner_check_update'] ) || ! current_user_can( 'update_plugins' ) ) {
@@ -242,9 +317,22 @@ class Updater {
 		}
 		check_admin_referer( 'site_scanner_check_update' );
 		delete_site_transient( self::CACHE_KEY );
-		self::latest( true );
+		self::$errors = array();
+		$release      = self::latest( true );
 		delete_site_transient( 'update_plugins' );
 		wp_update_plugins();
+
+		set_site_transient(
+			'site_scanner_check_result_' . get_current_user_id(),
+			array(
+				'latest'    => $release ? $release['version'] : '',
+				'url'       => $release ? $release['url'] : '',
+				'installed' => SITE_SCANNER_VERSION,
+				'errors'    => self::$errors,
+				'blocked'   => self::http_blocked(),
+			),
+			5 * MINUTE_IN_SECONDS
+		);
 		wp_safe_redirect( admin_url( 'plugins.php?plugin_status=all' ) );
 		exit;
 	}
