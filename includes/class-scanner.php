@@ -571,7 +571,10 @@ class Scanner {
 				$issues[] = self::issue( 'unknown_root_file', self::SEV_LOW, 'ไฟล์ PHP ที่ไม่ใช่ของ WordPress อยู่ที่ root ของเว็บ' );
 			}
 			if ( $is_php && 0 === strpos( $abs, $ctx['uploads'] ) ) {
-				$issues[] = self::issue( 'php_in_uploads', self::SEV_HIGH, 'ไฟล์ PHP ในโฟลเดอร์ uploads (ปกติไม่ควรมี)' );
+				$kind = self::known_upload_php( $abs );
+				if ( ! $kind ) {
+					$issues[] = self::issue( 'php_in_uploads', self::SEV_HIGH, 'ไฟล์ PHP ในโฟลเดอร์ uploads (ปกติไม่ควรมี)' );
+				}
 			}
 			if ( $is_php && '.' === substr( $name, 0, 1 ) ) {
 				$issues[] = self::issue( 'hidden_php', self::SEV_MED, 'ไฟล์ PHP ที่ซ่อนไว้ (ชื่อขึ้นต้นด้วยจุด)' );
@@ -651,7 +654,8 @@ class Scanner {
 			array( 'input_call', '/\$_(?:POST|GET|REQUEST|COOKIE)\s*\[[^\]]{1,40}\]\s*\(/i', self::SEV_HIGH, 'เรียกฟังก์ชันจากชื่อที่ผู้เข้าชมส่งมา' ),
 			array( 'backtick_input', '/^(?![ \t]*(?:\*|\/\/|#|\/\*))(?:(?!\/\/)[^\n`])*`[^`\n]{0,40}\$_(?:POST|GET|REQUEST|COOKIE)\b[^`\n]{0,80}`/m', self::SEV_HIGH, 'รันคำสั่ง shell ผ่าน backtick ด้วยค่าจากผู้เข้าชม' ),
 			array( 'webshell', '/\b(?:FilesMan|b374k|c99shell|r57shell|IndoXploit|WSO\s?[0-9.]+|Alfa\s?(?:Shell|Team)|Mini\s?Shell|0x1999|Sh3ll)\b/i', self::SEV_HIGH, 'พบชื่อ web shell ที่รู้จัก' ),
-			array( 'include_nonphp', '/\b(?:include|require)(?:_once)?\b\s*\(?\s*[^;\n]{0,120}?\.(?:ico|png|jpe?g|gif|bmp|txt|css|svg|zip)[\'"]\s*\)?\s*;/i', self::SEV_HIGH, 'include ไฟล์ที่ไม่ใช่ PHP (ซ่อนโค้ดไว้ในไฟล์รูป/ไอคอน)' ),
+			array( 'include_nonphp', '/\b(?:include|require)(?:_once)?\b\s*\(?\s*[^;\n]{0,120}?\.(?:ico|png|jpe?g|gif|bmp|webp|zip)[\'"]\s*\)?\s*;/i', self::SEV_HIGH, 'include ไฟล์รูป/ไอคอนเป็น PHP (ซ่อนโค้ดไว้ในไฟล์รูป)' ),
+			array( 'include_txt', '/\b(?:include|require)(?:_once)?\b\s*\(?\s*[^;\n]{0,120}?\.txt[\'"]\s*\)?\s*;/i', self::SEV_LOW, 'include ไฟล์ .txt เป็น PHP (ปกติไม่ค่อยทำ ควรเปิดดู)' ),
 			array( 'preg_e', '/preg_replace\s*\(\s*([\'"])([^\w\s\\\\]).{0,200}?\2[imsxuADSUXJ]*e[imsxuADSUXJ]*\1/', self::SEV_MED, 'preg_replace แบบ /e (รันโค้ดได้)' ),
 			array( 'decode_chain', '/\b(?:gzinflate|gzuncompress|gzdecode|str_rot13|base64_decode)\s*\(\s*(?:base64_decode|str_rot13|strrev|gzinflate|gzuncompress)\s*\(/i', self::SEV_MED, 'ถอดรหัสซ้อนกันหลายชั้น (โค้ดถูกซ่อน)' ),
 			array( 'long_base64', '/[\'"][A-Za-z0-9+\/]{800,}+={0,2}[\'"]/', self::SEV_MED, 'ข้อความ base64 ยาวผิดปกติ (อาจซ่อนโค้ด)' ),
@@ -744,6 +748,58 @@ class Scanner {
 			return array( self::issue( 'ico_fake', self::SEV_MED, 'ไฟล์ .ico ไม่ใช่ไฟล์รูปจริง' ) );
 		}
 		return array();
+	}
+
+	/**
+	 * PHP files plugins legitimately keep in uploads. Their content is still run
+	 * through the code heuristics; this only drops the "PHP in uploads" flag.
+	 *
+	 * @return string '' when unknown, otherwise 'inert' | 'twig' | 'data'
+	 */
+	public static function known_upload_php( $abs ) {
+		$size = (int) @filesize( $abs ); // phpcs:ignore
+		if ( 0 === $size ) {
+			return 'inert';
+		}
+		if ( $size > 2 * 1024 * 1024 ) {
+			return '';
+		}
+		$content = (string) @file_get_contents( $abs ); // phpcs:ignore
+		if ( $size <= 4096 && self::is_inert_php( $content ) ) {
+			return 'inert';
+		}
+		if ( self::is_data_file( $content ) ) {
+			return 'data';
+		}
+		// Twig compiled template cache (WPML, Timber, ...).
+		if ( preg_match( '/^\s*class\s+__TwigTemplate_[0-9a-f]{32,64}\s+extends\s+[\\\\A-Za-z_]*Template\b/m', $content ) ) {
+			return 'twig';
+		}
+		return '';
+	}
+
+	/** Only comments / whitespace (e.g. "<?php // Silence is golden"): nothing runs. */
+	public static function is_inert_php( $content ) {
+		if ( function_exists( 'token_get_all' ) ) {
+			foreach ( token_get_all( $content ) as $t ) {
+				if ( is_array( $t ) ) {
+					if ( in_array( $t[0], array( T_OPEN_TAG, T_CLOSE_TAG, T_COMMENT, T_DOC_COMMENT, T_WHITESPACE ), true ) ) {
+						continue;
+					}
+					if ( T_INLINE_HTML === $t[0] && false === strpos( $t[1], '<' ) ) {
+						continue; // Plain text, no markup or script.
+					}
+					return false;
+				}
+				if ( '' !== trim( $t ) ) {
+					return false;
+				}
+			}
+			return true;
+		}
+		$c = preg_replace( '#/\*.*?\*/|//[^\n]*|\#[^\n]*#s', '', $content );
+		$c = preg_replace( '#<\?(?:php)?|\?>#i', '', (string) $c );
+		return '' === trim( (string) $c );
 	}
 
 	/**
