@@ -4,7 +4,7 @@ Tags: security, malware, scanner, integrity
 Requires at least: 4.1
 Tested up to: 6.9
 Requires PHP: 5.6
-Stable tag: 1.3.1
+Stable tag: 1.3.2
 License: GPLv2 or later
 
 สแกนไฟล์ WordPress หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข
@@ -20,6 +20,9 @@ License: GPLv2 or later
 เมนูอยู่ที่ Tools → NS Site Scanner
 
 == Changelog ==
+
+= 1.3.2 =
+* กล่องยืนยันแบบใหม่: มีหัวข้อ ไอคอน ปุ่มลบสีแดง และ style ฝังมากับ JS จึงแสดงถูกแม้ CSS ถูก cache ไว้
 
 = 1.3.1 =
 * ปุ่มที่ต้องยืนยันใช้กล่องยืนยันในหน้าแทน confirm() ของ browser (ซึ่งอาจถูกบล็อกทำให้ปุ่มดูเหมือนไม่ทำงาน)
