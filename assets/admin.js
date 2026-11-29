@@ -332,6 +332,51 @@
 		});
 	});
 
+	/* ---------------- Scheduled scans ---------------- */
+
+	var schedForm = $('ss-schedule-form');
+	if (schedForm) {
+		var freq = $('ss-frequency');
+		var weekday = $('ss-weekday');
+		var schedMsg = $('ss-sched-msg');
+		freq.addEventListener('change', function () { weekday.hidden = freq.value !== 'weekly'; });
+		var fields = function () {
+			var d = {};
+			['frequency', 'weekday', 'time', 'emails', 'min_sev'].forEach(function (k) { d[k] = schedForm.elements[k].value; });
+			if (schedForm.elements.always.checked) { d.always = '1'; }
+			return d;
+		};
+		var busy = function (btn, on, text) {
+			btn.disabled = on;
+			if (text) { btn.dataset.label = btn.dataset.label || btn.textContent; btn.textContent = text; }
+			if (!on && btn.dataset.label) { btn.textContent = btn.dataset.label; }
+		};
+		schedForm.addEventListener('submit', function (e) {
+			e.preventDefault();
+			var btn = schedForm.querySelector('button[type=submit]');
+			busy(btn, true, 'กำลังบันทึก…');
+			post('save_schedule', fields()).then(function (res) {
+				busy(btn, false);
+				return tell(res.message).then(function () { window.location.reload(); });
+			}).catch(function (err) {
+				busy(btn, false);
+				tell(err.message, false);
+			});
+		});
+		$('ss-test-mail').addEventListener('click', function () {
+			var btn = this;
+			busy(btn, true, 'กำลังส่ง…');
+			schedMsg.textContent = '';
+			post('test_mail', fields()).then(function (res) {
+				busy(btn, false);
+				tell(res.message);
+			}).catch(function (err) {
+				busy(btn, false);
+				tell(err.message, false);
+			});
+		});
+	}
+
 	var clearIgnored = $('ss-clear-ignored');
 	if (clearIgnored) {
 		clearIgnored.addEventListener('click', function (e) {

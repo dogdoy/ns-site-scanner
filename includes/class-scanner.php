@@ -195,7 +195,7 @@ class Scanner {
 		}
 	}
 
-	public static function start() {
+	public static function start( $origin = 'manual' ) {
 		global $wpdb;
 
 		self::cleanup_files();
@@ -207,6 +207,7 @@ class Scanner {
 
 		$job = array(
 			'token'        => wp_generate_password( 24, false ),
+			'origin'       => 'cron' === $origin ? 'cron' : 'manual',
 			'phase'        => 'checksums',
 			'started'      => time(),
 			'plugins_todo' => array_keys( get_plugins() ),
@@ -278,11 +279,13 @@ class Scanner {
 				'files'    => (int) $job['total'],
 				'counts'   => $by_sev,
 				'notes'    => $job['notes'],
+				'origin'   => isset( $job['origin'] ) ? $job['origin'] : 'manual',
 			),
 			false
 		);
 		self::cleanup_files();
 		delete_option( self::JOB_OPTION );
+		do_action( 'ns_site_scanner_finished', $job );
 	}
 
 	/* ------------------------------------------------------------------ */

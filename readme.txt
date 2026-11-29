@@ -4,7 +4,7 @@ Tags: security, malware, scanner, integrity
 Requires at least: 4.1
 Tested up to: 6.9
 Requires PHP: 5.6
-Stable tag: 1.3.2
+Stable tag: 1.4.0
 License: GPLv2 or later
 
 สแกนไฟล์ WordPress หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข
@@ -20,6 +20,10 @@ License: GPLv2 or later
 เมนูอยู่ที่ Tools → NS Site Scanner
 
 == Changelog ==
+
+= 1.4.0 =
+* สแกนอัตโนมัติทุกวันหรือทุกสัปดาห์ตามเวลาที่ตั้ง และส่งอีเมลสรุปแบบย่อเมื่อพบรายการใหม่ (เลือกระดับที่จะแจ้ง หรือให้ส่งสรุปทุกครั้งได้)
+* ปุ่มส่งอีเมลทดสอบ
 
 = 1.3.2 =
 * กล่องยืนยันแบบใหม่: มีหัวข้อ ไอคอน ปุ่มลบสีแดง และ style ฝังมากับ JS จึงแสดงถูกแม้ CSS ถูก cache ไว้

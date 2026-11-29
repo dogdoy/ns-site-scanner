@@ -16,7 +16,7 @@ class Admin {
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( NS_SITE_SCANNER_FILE ), array( __CLASS__, 'action_link' ) );
 
-		foreach ( array( 'start', 'step', 'cancel', 'ignore', 'clear_ignored', 'quarantine', 'restore', 'delete', 'view', 'fix', 'undo_fix', 'dismiss_fix', 'delete_folder', 'delete_plugin' ) as $action ) {
+		foreach ( array( 'start', 'step', 'cancel', 'ignore', 'clear_ignored', 'quarantine', 'restore', 'delete', 'view', 'fix', 'undo_fix', 'dismiss_fix', 'delete_folder', 'delete_plugin', 'save_schedule', 'test_mail' ) as $action ) {
 			add_action( 'wp_ajax_ns_site_scanner_' . $action, array( __CLASS__, 'ajax_' . $action ) );
 		}
 	}
@@ -103,6 +103,8 @@ class Admin {
 					<?php endforeach; ?>
 				<?php endif; ?>
 			</div>
+
+			<?php self::render_schedule(); ?>
 
 			<?php if ( $last ) : ?>
 				<div class="ss-summary">
@@ -192,6 +194,89 @@ class Admin {
 				</div>
 			</div>
 		</div>
+		<?php
+	}
+
+	private static function render_schedule() {
+		$s     = Schedule::settings();
+		$state = Schedule::state();
+		$next  = wp_next_scheduled( Schedule::HOOK );
+		$days  = array( 'อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์' );
+		$on    = 'off' !== $s['frequency'];
+		?>
+		<details class="ss-card ss-schedule">
+			<summary>
+				<strong>สแกนอัตโนมัติ</strong>
+				<span class="ss-sched-badge <?php echo $on ? 'is-on' : ''; ?>"><?php echo $on ? ( 'daily' === $s['frequency'] ? 'ทุกวัน ' : 'ทุกวัน' . $days[ (int) $s['weekday'] ] . ' ' ) . esc_html( $s['time'] ) : 'ปิดอยู่'; ?></span>
+				<?php if ( $on && $next ) : ?>
+					<span class="ss-muted">· ครั้งถัดไป <?php echo esc_html( self::date( 'j M Y H:i', $next ) ); ?></span>
+				<?php endif; ?>
+			</summary>
+			<form id="ss-schedule-form" class="ss-sched-form" autocomplete="off">
+				<div class="ss-sched-row">
+					<label for="ss-frequency">สแกน</label>
+					<div class="ss-sched-inline">
+						<select id="ss-frequency" name="frequency">
+							<option value="off" <?php selected( $s['frequency'], 'off' ); ?>>ปิด</option>
+							<option value="daily" <?php selected( $s['frequency'], 'daily' ); ?>>ทุกวัน</option>
+							<option value="weekly" <?php selected( $s['frequency'], 'weekly' ); ?>>ทุกสัปดาห์</option>
+						</select>
+						<select id="ss-weekday" name="weekday" <?php echo 'weekly' === $s['frequency'] ? '' : 'hidden'; ?>>
+							<?php foreach ( $days as $i => $d ) : ?>
+								<option value="<?php echo (int) $i; ?>" <?php selected( (int) $s['weekday'], $i ); ?>>วัน<?php echo esc_html( $d ); ?></option>
+							<?php endforeach; ?>
+						</select>
+						<span>เวลา</span>
+						<input type="time" id="ss-time" name="time" value="<?php echo esc_attr( $s['time'] ); ?>" step="60">
+						<span class="ss-muted">(เวลาของเว็บ: <?php echo esc_html( self::date( 'H:i', time() ) ); ?>)</span>
+					</div>
+				</div>
+				<div class="ss-sched-row">
+					<label for="ss-emails">ส่งอีเมลถึง</label>
+					<div>
+						<input type="text" id="ss-emails" name="emails" class="regular-text" value="<?php echo esc_attr( $s['emails'] ); ?>" placeholder="you@example.com, team@example.com">
+						<p class="description">ใส่ได้หลายอีเมล คั่นด้วยจุลภาค</p>
+					</div>
+				</div>
+				<div class="ss-sched-row">
+					<label for="ss-minsev">แจ้งเมื่อพบ</label>
+					<div>
+						<select id="ss-minsev" name="min_sev">
+							<option value="3" <?php selected( (int) $s['min_sev'], 3 ); ?>>เฉพาะความเสี่ยงสูง</option>
+							<option value="2" <?php selected( (int) $s['min_sev'], 2 ); ?>>ความเสี่ยงสูงและกลาง</option>
+							<option value="1" <?php selected( (int) $s['min_sev'], 1 ); ?>>ทุกระดับ</option>
+						</select>
+						<label class="ss-check"><input type="checkbox" name="always" value="1" <?php checked( $s['always'] ); ?>> ส่งสรุปทุกครั้ง แม้ไม่พบรายการใหม่</label>
+						<p class="description">ปกติจะส่งเฉพาะเมื่อพบรายการ<strong>ใหม่</strong> — รายการที่เคยแจ้งแล้วจะไม่ส่งซ้ำ</p>
+					</div>
+				</div>
+				<div class="ss-sched-actions">
+					<button type="submit" class="button button-primary">บันทึก</button>
+					<button type="button" class="button" id="ss-test-mail">ส่งอีเมลทดสอบ</button>
+					<span id="ss-sched-msg" class="ss-muted"></span>
+				</div>
+				<?php if ( ! empty( $state['last_start'] ) || ! empty( $state['last_note'] ) ) : ?>
+					<p class="ss-sched-status">
+						<?php if ( ! empty( $state['last_end'] ) ) : ?>
+							สแกนอัตโนมัติล่าสุด <?php echo esc_html( self::date( 'j M Y H:i', $state['last_end'] ) ); ?>
+							· พบรายการใหม่ <?php echo (int) $state['last_new']; ?>
+							<?php if ( 'sent' === $state['last_mail'] ) : ?>· ส่งอีเมลแล้ว<?php elseif ( 'failed' === $state['last_mail'] ) : ?>· <span class="ss-err">ส่งอีเมลไม่สำเร็จ — กด "ส่งอีเมลทดสอบ" เพื่อดูสาเหตุ</span><?php endif; ?>
+						<?php elseif ( ! empty( $state['last_start'] ) ) : ?>
+							กำลังสแกนอัตโนมัติ (เริ่ม <?php echo esc_html( self::date( 'j M Y H:i', $state['last_start'] ) ); ?>)
+						<?php endif; ?>
+						<?php if ( ! empty( $state['last_note'] ) ) : ?>
+							<br><?php echo esc_html( $state['last_note'] ); ?>
+						<?php endif; ?>
+					</p>
+				<?php endif; ?>
+				<p class="description ss-sched-note">
+					ใช้ WP-Cron ของ WordPress ซึ่งทำงานเมื่อมีคนเข้าเว็บ — เว็บที่คนเข้าน้อยอาจสแกนช้ากว่าเวลาที่ตั้งเล็กน้อย
+					<?php if ( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON ) : ?>
+						<br><span class="ss-err">เว็บนี้ปิด WP-Cron ไว้ (DISABLE_WP_CRON) — ต้องมี cron ของ server เรียก wp-cron.php ไม่เช่นนั้นจะไม่สแกนอัตโนมัติ</span>
+					<?php endif; ?>
+				</p>
+			</form>
+		</details>
 		<?php
 	}
 
@@ -405,6 +490,36 @@ class Admin {
 		self::guard();
 		$file = isset( $_POST['key'] ) ? sanitize_text_field( wp_unslash( $_POST['key'] ) ) : ''; // phpcs:ignore
 		self::respond( Unused::delete_plugin( $file ) );
+	}
+
+	private static function schedule_input() {
+		$in = array();
+		foreach ( array( 'frequency', 'weekday', 'time', 'emails', 'min_sev', 'always' ) as $k ) {
+			if ( isset( $_POST[ $k ] ) ) { // phpcs:ignore
+				$in[ $k ] = sanitize_text_field( wp_unslash( $_POST[ $k ] ) ); // phpcs:ignore
+			}
+		}
+		return $in;
+	}
+
+	public static function ajax_save_schedule() {
+		self::guard();
+		$saved = Schedule::save( self::schedule_input() );
+		if ( is_wp_error( $saved ) ) {
+			self::respond( $saved );
+		}
+		$next = wp_next_scheduled( Schedule::HOOK );
+		wp_send_json_success(
+			array(
+				'message' => 'off' === $saved['frequency'] ? 'บันทึกแล้ว — ปิดการสแกนอัตโนมัติ' : 'บันทึกแล้ว — สแกนครั้งถัดไป ' . self::date( 'j M Y H:i', $next ),
+			)
+		);
+	}
+
+	public static function ajax_test_mail() {
+		self::guard();
+		$in = self::schedule_input();
+		self::respond( Schedule::send_test( isset( $in['emails'] ) ? $in['emails'] : '' ) );
 	}
 
 	public static function ajax_view() {

@@ -78,3 +78,20 @@
 .ss-unused-tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 99px; background: #f0f6fc; color: #2271b1; font-size: 11px; font-weight: 600; vertical-align: middle; }
 .ss-unused-note { margin-top: 4px; color: #2271b1; font-size: 12px; }
 
+
+.ss-schedule summary { cursor: pointer; line-height: 1.8; }
+.ss-sched-badge { display: inline-block; margin-left: 6px; padding: 1px 10px; border-radius: 99px; background: #f0f0f1; color: #50575e; font-size: 12px; font-weight: 600; }
+.ss-sched-badge.is-on { background: #edfaef; color: #00752a; }
+.ss-sched-form { margin-top: 14px; border-top: 1px solid #f0f0f1; padding-top: 6px; }
+.ss-sched-row { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: start; padding: 10px 0; }
+.ss-sched-row > label { padding-top: 6px; font-weight: 600; }
+.ss-sched-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ss-check { display: block; margin-top: 8px; }
+.ss-sched-actions { display: flex; align-items: center; gap: 8px; padding: 10px 0 4px 132px; }
+.ss-sched-status { margin: 10px 0 0 132px; color: #50575e; }
+.ss-sched-note { margin: 8px 0 0 132px !important; }
+.ss-err { color: #b32d2e; }
+@media (max-width: 782px) {
+	.ss-sched-row { grid-template-columns: 1fr; gap: 4px; }
+	.ss-sched-actions, .ss-sched-status, .ss-sched-note { padding-left: 0; margin-left: 0 !important; }
+}
