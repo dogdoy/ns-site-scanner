@@ -47,6 +47,17 @@ jobs:
           vendor/bin/phpcs -p --standard=PHPCompatibilityWP --runtime-set testVersion 5.6- --extensions=php "$GITHUB_WORKSPACE"
           for f in $(find "$GITHUB_WORKSPACE" -name '*.php' -not -path '*/.git/*'); do php -l "$f" >/dev/null || exit 1; done
 
+      # A pattern that doesn't compile silently stops detecting on every site.
+      - name: Check signatures.json patterns compile
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          php -r '$d = json_decode(file_get_contents("includes/signatures.json"), true);
+            if (!is_array($d) || empty($d["php"])) { fwrite(STDERR, "signatures.json missing or invalid\n"); exit(1); }
+            $bad = 0;
+            foreach (array("php", "config", "config_uploads") as $k) foreach ($d[$k] as $s) if (@preg_match($s["re"], "") === false) { fwrite(STDERR, "bad pattern: {$s["code"]}\n"); $bad++; }
+            foreach (array("prepend_re", "exec_marker_re", "ico_code_re") as $k) if (@preg_match($d[$k], "") === false) { fwrite(STDERR, "bad pattern: $k\n"); $bad++; }
+            exit($bad ? 1 : 0);'
+
       - name: Build zip
         if: steps.check.outputs.exists == 'false'
         run: |

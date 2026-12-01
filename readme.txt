@@ -4,7 +4,7 @@ Tags: security, malware, scanner, integrity
 Requires at least: 4.1
 Tested up to: 6.9
 Requires PHP: 5.6
-Stable tag: 1.4.0
+Stable tag: 1.4.1
 License: GPLv2 or later
 
 สแกนไฟล์ WordPress หาโค้ดแปลกปลอม มัลแวร์ และไฟล์ที่ถูกแก้ไข
@@ -20,6 +20,9 @@ License: GPLv2 or later
 เมนูอยู่ที่ Tools → NS Site Scanner
 
 == Changelog ==
+
+= 1.4.1 =
+* .htaccess: ตรวจจาก handler จริงที่สั่งให้รันเป็น PHP — ไม่แจ้ง "code execution protection" ของ Wordfence (AddHandler cgi-script + Options -ExecCGI) และ RemoveHandler ซึ่งเป็นการปิด PHP
 
 = 1.4.0 =
 * สแกนอัตโนมัติทุกวันหรือทุกสัปดาห์ตามเวลาที่ตั้ง และส่งอีเมลสรุปแบบย่อเมื่อพบรายการใหม่ (เลือกระดับที่จะแจ้ง หรือให้ส่งสรุปทุกครั้งได้)

@@ -125,7 +125,7 @@
     "config": [
         {
             "code": "image_as_php",
-            "re": "/(?:AddHandler|AddType|SetHandler)\\s+[^\\n]*(?:php|x-httpd)[^\\n]*\\.(?:jpe?g|png|gif|ico|txt|html?|bmp)\\b/i",
+            "re": "/^[ \\t]*(?:AddHandler|AddType|SetHandler)[ \\t]+[\"']?(?:application\\/)?(?:x-httpd-(?:ea-|alt-)?php[\\w.-]*|php[\\w.-]*-script|lsapi|x-httpd-lsphp|proxy:unix:[^ \\t\"']*php[^ \\t\"']*|php[\\d.]*)\\b[^\\n]*\\.(?:jpe?g|png|gif|ico|txt|html?|bmp|webp|svg)\\b/im",
             "sev": 3,
             "label": "ตั้งให้ไฟล์รูป/ข้อความรันเป็น PHP"
         },
@@ -139,7 +139,7 @@
     "config_uploads": [
         {
             "code": "php_handler_uploads",
-            "re": "/(?:AddHandler|AddType|SetHandler)\\s+[^\\n]*(?:php|x-httpd)/i",
+            "re": "/^[ \\t]*(?:AddHandler|AddType|SetHandler)[ \\t]+[\"']?(?:application\\/)?(?:x-httpd-(?:ea-|alt-)?php[\\w.-]*|php[\\w.-]*-script|lsapi|x-httpd-lsphp|proxy:unix:[^ \\t\"']*php[^ \\t\"']*|php[\\d.]*)\\b/im",
             "sev": 3,
             "label": "เปิดให้รัน PHP ในโฟลเดอร์ uploads"
         }
