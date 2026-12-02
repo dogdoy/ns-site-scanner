@@ -597,7 +597,7 @@ class Scanner {
 					$issues = array_merge( $issues, self::check_ico( $content ) );
 				} elseif ( $is_php ) {
 					// Data files that start with exit()/die() never run the rest (e.g. Wordfence wflogs).
-					if ( ! self::is_data_file( $content ) ) {
+					if ( ! self::is_data_file( $content ) && ! self::is_pure_data_php( $content ) ) {
 						$issues = array_merge( $issues, self::check_php( $content ) );
 					}
 				} else {
@@ -702,7 +702,8 @@ class Scanner {
 
 		// Whole payload squeezed into one huge line.
 		if ( preg_match( '/^[^\n]{20000,}+/m', $content, $m, PREG_OFFSET_CAPTURE ) && substr_count( $m[0][0], ' ' ) < strlen( $m[0][0] ) / 50
-			&& ( substr_count( $m[0][0], '"' ) + substr_count( $m[0][0], "'" ) ) < strlen( $m[0][0] ) / 50 ) {
+			&& ( substr_count( $m[0][0], '"' ) + substr_count( $m[0][0], "'" ) ) < strlen( $m[0][0] ) / 50
+			&& ! preg_match( '#data:[a-z]+/[a-z0-9.+-]+;base64,[A-Za-z0-9+/]{5000,}#i', $m[0][0] ) ) {
 			$off      = $m[0][1];
 			$issues[] = self::issue( 'long_line', self::SEV_LOW, 'บรรทัดยาวผิดปกติแทบไม่มีช่องว่าง (โค้ดอาจถูกบีบ/ซ่อน)', self::line_at( $content, $off ), self::snippet( $content, $off ) );
 		}
@@ -791,11 +792,54 @@ class Scanner {
 		if ( self::is_data_file( $content ) ) {
 			return 'data';
 		}
+		if ( self::is_pure_data_php( $content ) ) {
+			return 'data'; // e.g. TCPDF / dompdf font metrics.
+		}
 		// Twig compiled template cache (WPML, Timber, ...).
 		if ( preg_match( '/^\s*class\s+__TwigTemplate_[0-9a-f]{32,64}\s+extends\s+[\\\\A-Za-z_]*Template\b/m', $content ) ) {
 			return 'twig';
 		}
 		return '';
+	}
+
+	/**
+	 * PHP file that only holds data: assignments / return of literal strings,
+	 * numbers, true/false/null and arrays (font metrics from TCPDF and dompdf,
+	 * generated config). Any call, closure, block, backtick, heredoc, variable
+	 * string or callable literal makes it "not data".
+	 *
+	 * Uses regex passes instead of token_get_all(): font files can be over 1 MB
+	 * of tiny tokens and tokenizing them needs hundreds of MB.
+	 */
+	public static function is_pure_data_php( $c ) {
+		if ( ! preg_match( '/\A(?:\xEF\xBB\xBF)?\s*<\?php\b/i', $c ) ) {
+			return false;
+		}
+		// Cheap early exit for ordinary code.
+		if ( preg_match( '/\b(?:function|class|new|echo|print|if|foreach|while|eval|goto|fn)\b\s*[\(\{\$a-z_]/i', $c ) ) {
+			return false;
+		}
+		$c = preg_replace( '/\A(?:\xEF\xBB\xBF)?\s*<\?php/i', '', $c );
+		$c = preg_replace( '/\?>\s*\z/', '', (string) $c );
+		// TCPDF: include(dirname(__FILE__).'/uni2cid_xx.php'); — a sibling file, which is scanned on its own.
+		$c = preg_replace( '#\b(?:include|require)(?:_once)?\s*\(?\s*(?:dirname\s*\(\s*__FILE__\s*\)|__DIR__)\s*\.\s*\'/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.php\'\s*\)?\s*;#', ';', (string) $c );
+		// Literal strings become "S" (double-quoted ones only when they hold no $ or {).
+		$c = preg_replace( '/\'(?:[^\'\\\\]|\\\\.)*+\'|"(?:[^"\\\\$\{]|\\\\.)*+"/s', 'S', (string) $c );
+		if ( null === $c ) {
+			return false; // Regex limits hit on a huge file: treat as code.
+		}
+		$c = preg_replace( '#/\*.*?\*/|(?://|\#)[^\n]*#s', ' ', $c );
+		if ( null === $c ) {
+			return false;
+		}
+		// Anything followed by "(" that isn't the array keyword is a call ('f'(), $f(), [...][0](), (...)()).
+		if ( preg_match( '/(?:S|\$\w+|[\]\)])\s*(?:\[[^\[\]]*\]\s*)*\(/', $c ) ) {
+			return false;
+		}
+		$c = preg_replace( '/\b(?:array|true|false|null|return)\b/i', ' ', $c );
+		$c = preg_replace( '/\$[A-Za-z_]\w*/', ' ', (string) $c );
+		$c = preg_replace( '/\b(?:0x[0-9a-f]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)\b|\bS\b/i', ' ', (string) $c );
+		return null !== $c && (bool) preg_match( '/\A[\s=>,()\[\];+\-.]*\z/', $c );
 	}
 
 	/** Only comments / whitespace (e.g. "<?php // Silence is golden"): nothing runs. */
